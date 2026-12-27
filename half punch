@@ -1,0 +1,3352 @@
+-- n0lvva half punch made by n0lvva not sikd :<
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+
+local lp = Players.LocalPlayer
+
+local env = (type(getgenv) == "function" and getgenv()) or _G
+if type(env.__hpm_cleanup) == "function" then
+    pcall(env.__hpm_cleanup)
+end
+env.__hpm_cleanup = nil
+
+local conns = {}
+local gui
+local cleanup
+
+local function track(c)
+    table.insert(conns, c)
+    return c
+end
+
+local C = {
+    bg = Color3.fromRGB(14, 12, 20),
+    panel = Color3.fromRGB(20, 17, 29),
+    raised = Color3.fromRGB(32, 27, 46),
+    hover = Color3.fromRGB(46, 39, 66),
+    text = Color3.fromRGB(240, 238, 250),
+    text2 = Color3.fromRGB(174, 166, 198),
+    text3 = Color3.fromRGB(118, 108, 146),
+    accent = Color3.fromRGB(160, 80, 255),
+    ok = Color3.fromRGB(112, 214, 150),
+    bad = Color3.fromRGB(242, 88, 114),
+    bulbRed = Color3.fromRGB(204, 74, 58),
+    bulbGold = Color3.fromRGB(226, 178, 92),
+    bulbGreen = Color3.fromRGB(130, 158, 96),
+    bulbWhite = Color3.fromRGB(236, 226, 204),
+}
+
+local FONT = Enum.Font.RobotoMono
+local FONT_M = Enum.Font.SourceSans
+local FONT_B = Enum.Font.Oswald
+
+local S = {
+    power = false, hitSpeed = 90,
+    aura = false, auraRange = 10.5, auraInterval = 0.14, auraPart = "Head",
+    aim = false, aimRange = 24,
+    autoGuard = false, unbreak = false, noWallSlam = false, incomingMult = 1,
+    antiFall = false, fallBrake = false,
+    airControl = false, movementBoost = false, customKnockup = false,
+    noSlowdown = false, fasterTurn = false, instantGetUp = false, infWallJump = false,
+    speedOn = false, speedValue = 36, jumpOn = false, jumpValue = 50,
+    punchPower = false, powerMult = 6,
+    hitStrength = 1, slamStrength = 1, kickBoost = false, kickForce = 90,
+    shield = false, shieldRadius = 14,
+    hitbox = false, hitboxSize = 14,
+    autoFarm = false, farmRange = 60, dropkick = false,
+    fly = false, flySpeed = 45, speedMult = 1, jumpMult = 1, noclip = false,
+    esp = false, espBox = true, espName = true, espDist = true, espHealth = true,
+    espTracer = false, espHeat = false, espMax = 500,
+    infStamina = false,
+    antiKO = false, unbreakBody = false, antiRagdoll = false, autoRespawn = false, upgrades = false,
+    grabCooldown = false, foreverGrab = false, saferGrab = false, antiGrab = false,
+    armG = 1, liftStrength = 1, strengthMax = 1, fighterVel = 1, carryVel = 1,
+    riseSpeed = 1, lead = 1, slamWindow = 1, armForce = 1, armVel = 1,
+    grabUpgrade = 1, grabStrength = 0, oneHandLift = 0,
+    handForce = 0, handVel = 0, handResp = 0, liftBoost = 1, slip = 0, gripResp = 1,
+    loopKill = false, freezeTarget = false,
+    -- Added Combat flags
+    autoCounter = false, rapidStrike = false, lowHpFocus = false,
+    menuKey = Enum.KeyCode.RightShift, unloadKey = Enum.KeyCode.End,
+    garland = true, twinkle = true, snow = true,
+    keyHints = false, compact = true, corner = 6,
+    moveButtons = true, hud = true,
+    scale = 1,
+    accentPreset = "purple",
+}
+
+local function keyLabel(k)
+    return typeof(k) == "EnumItem" and k.Name or "-"
+end
+
+local physicsSuspend = false
+local saferActive, grabbedActive, armHitting = false, false, false
+local moveActive = false
+local moveHandler, moveFinisher = nil, nil
+local runKickStep = nil
+
+local hpFolder = ReplicatedStorage:FindFirstChild("HalfPunch")
+local remotesFolder = hpFolder and hpFolder:FindFirstChild("Remotes")
+local bodyHit = remotesFolder and remotesFolder:FindFirstChild("BodyHit")
+
+local Config = nil
+local BASE_FLY_SPEED = 30
+local MIN_HIT, MAX_HIT = 5, 90
+do
+    local mod = hpFolder and hpFolder:FindFirstChild("Config")
+    if mod then
+        local ok, res = pcall(require, mod)
+        if ok and type(res) == "table" then
+            Config = res
+            if type(Config.FlySpeed) == "number" then BASE_FLY_SPEED = Config.FlySpeed end
+            if type(Config.MinHitSpeed) == "number" then MIN_HIT = Config.MinHitSpeed end
+            if type(Config.MaxHitSpeed) == "number" then MAX_HIT = Config.MaxHitSpeed end
+        end
+    end
+end
+S.hitSpeed = math.clamp(90, MIN_HIT, MAX_HIT)
+
+local ORIG = nil
+if Config then
+    ORIG = {}
+    for k, v in pairs(Config) do ORIG[k] = v end
+end
+
+local Attr = (function()
+    local TRACKED_ATTRS = {
+        "HP_InfiniteStamina", "HP_NoGrabCooldown", "HP_NoGrabLimit", "HP_NoThrowCooldown", "HP_Fly",
+        "Unconscious", "Consciousness", "ConsciousnessCap", "Tonus", "UpperTonus", "HeadTonus",
+        "Tonus_LeftArm", "Tonus_RightArm", "Tonus_LeftLeg", "Tonus_RightLeg", "Broken_LeftArm", "Broken_RightArm",
+    }
+    local UPGRADE_NAMES = { "HP_UpgradeEnergy", "HP_UpgradeSpeed", "HP_UpgradeJump", "HP_UpgradeGrabCooldown" }
+    local UPGRADE_MULT = { HP_UpgradeEnergy = 2, HP_UpgradeSpeed = 2, HP_UpgradeJump = 2, HP_UpgradeGrabCooldown = 0.5 }
+    local upgradeBase, upgradeLast, upgradeNil = {}, {}, {}
+    local lastGiveUp = 0
+
+    local function desiredAttr(name)
+        if S.antiKO then
+            if name == "Unconscious" then return false end
+            if name == "Consciousness" or name == "Tonus" then return 100 end
+        end
+        if S.antiRagdoll then
+            if name == "Consciousness" or name == "ConsciousnessCap" or name == "Tonus" then return 100 end
+            if name == "UpperTonus" or name == "HeadTonus" or name:find("^Tonus_") then return 1 end
+        end
+        if S.unbreakBody then
+            if name:find("^Broken_") or name == "NeckBroken" then return false end
+            if name:find("^Health_") or name == "HeadHealth" or name == "UpperHealth" or name == "LowerHealth" then return 100 end
+            if name == "Tonus" then return 100 end
+            if name == "UpperTonus" or name == "HeadTonus" or name:find("^Tonus_") then return 1 end
+            if name == "Pain" or name == "DamageTaken" then return 0 end
+        end
+        if S.foreverGrab then
+            if name == "Broken_LeftArm" or name == "Broken_RightArm" then return false end
+            if name == "Tonus" then return 100 end
+        end
+        if S.noThrowCooldown and name == "HP_NoThrowCooldown" then return true end
+        return nil
+    end
+
+    local function applyUpgrade(ch, name)
+        local value = ch:GetAttribute(name)
+        if value == nil then
+            upgradeBase[name] = 1
+            upgradeNil[name] = true
+            upgradeLast[name] = nil
+        elseif type(value) == "number" then
+            if upgradeLast[name] == nil or math.abs(value - upgradeLast[name]) > 0.0001 then
+                upgradeBase[name] = value
+                upgradeNil[name] = false
+            end
+        else
+            return
+        end
+        local target = upgradeBase[name] * UPGRADE_MULT[name]
+        upgradeLast[name] = target
+        if value == nil or math.abs(value - target) > 0.0001 then
+            ch:SetAttribute(name, target)
+        end
+    end
+
+    local function upgradesOff(ch)
+        if not ch then return end
+        for _, name in ipairs(UPGRADE_NAMES) do
+            if upgradeLast[name] ~= nil then
+                if upgradeNil[name] then ch:SetAttribute(name, nil)
+                elseif upgradeBase[name] ~= nil then ch:SetAttribute(name, upgradeBase[name]) end
+            end
+        end
+        table.clear(upgradeBase); table.clear(upgradeLast); table.clear(upgradeNil)
+    end
+
+    local function enforceAttrs()
+        local ch = lp.Character
+        if not ch then return end
+        for _, name in ipairs(TRACKED_ATTRS) do
+            local want = desiredAttr(name)
+            if want ~= nil and ch:GetAttribute(name) ~= want then ch:SetAttribute(name, want) end
+        end
+        if S.unbreakBody then
+            for name, value in ch:GetAttributes() do
+                local want = desiredAttr(name)
+                if want ~= nil and value ~= want then ch:SetAttribute(name, want) end
+            end
+        end
+        if S.upgrades then
+            for _, name in ipairs(UPGRADE_NAMES) do applyUpgrade(ch, name) end
+        end
+    end
+
+    local function applyAttrs()
+        local ch = lp.Character
+        if not ch then return end
+        pcall(function()
+            ch:SetAttribute("HP_InfiniteStamina", S.infStamina and true or nil)
+            ch:SetAttribute("HP_Fly", S.fly and true or nil)
+            ch:SetAttribute("HP_NoGrabCooldown", (S.grabCooldown or S.foreverGrab) and true or nil)
+            ch:SetAttribute("HP_NoGrabLimit", (S.grabCooldown or S.foreverGrab) and true or nil)
+            ch:SetAttribute("HP_NoThrowCooldown", S.noThrowCooldown and true or nil)
+            ch:SetAttribute("HP_SpeedMult", S.speedMult > 1.0005 and S.speedMult or nil)
+            ch:SetAttribute("HP_JumpMult", S.jumpMult > 1.0005 and S.jumpMult or nil)
+            if S.upgrades then
+                for _, name in ipairs(UPGRADE_NAMES) do applyUpgrade(ch, name) end
+            else
+                upgradesOff(ch)
+            end
+            enforceAttrs()
+        end)
+    end
+
+    local function autoRespawnStep(now)
+        if not S.autoRespawn then return end
+        local ch = lp.Character
+        if not ch or not ch.Parent then return end
+        local hum = ch:FindFirstChildOfClass("Humanoid")
+        local dead = hum ~= nil and hum.Health <= 0
+        local down = ch:GetAttribute("HP_Respawning") == true
+        if not dead and not down then return end
+        if not dead and S.antiKO then return end
+        if now - lastGiveUp < 0.2 then return end
+        local remote = remotesFolder and remotesFolder:FindFirstChild("GiveUp")
+        if remote then
+            lastGiveUp = now
+            pcall(function() remote:FireServer() end)
+        end
+    end
+    return { apply = applyAttrs, enforce = enforceAttrs, autoRespawn = autoRespawnStep }
+end)()
+
+local function applyFlySpeed()
+    if not Config then return end
+    pcall(function() Config.FlySpeed = S.fly and S.flySpeed or BASE_FLY_SPEED end)
+end
+
+local CONFIG_KEYS = {
+    "HighGuardDelay", "GuardForce", "GuardResponsiveness", "GuardMaxVelocity",
+    "HighGuardSwingFrom", "HighGuardSwingTo", "FallAngle", "FallAngleDown",
+    "KnockdownPush", "UprightTorque", "UprightGain", "BalanceRecovery",
+    "BodyHitMinImpulse", "BodyHitCooldown", "WalkSpeed", "SprintSpeed",
+    "MoveAcceleration", "BrakingDeceleration", "BigBodyMaxAcceleration", "PelvisMaxForceG",
+    "JumpVelocity", "JumpCost", "SprintDrain", "WallJumpWindow", "WallJumpCooldown",
+    "KnockbackSpeed", "KnockbackMax", "KnockbackLift", "StrengthKnockback",
+    "CapsuleMaxDislocation", "UprightMaxAngularVelocity", "MoveLean",
+    "GetUpGain", "GetUpInterp", "GrabBreakDistance", "GrabBreakTime",
+    "GrabFighterMaxTime", "GrabHeldSupport", "GrabFighterArmG", "GrabLiftStrengthMult",
+    "GrabStrengthMaxMult", "GrabFighterMaxVelocity", "GrabCarryMaxVelocity",
+    "GrabLiftRiseSpeed", "GrabFighterLead", "SlamWindow", "ArmForce", "ArmMaxVelocity",
+    "grabStrength", "grabOneHandLift", "grabUpgrade",
+}
+
+local GRAB_SCALES = {
+    { "GrabFighterArmG", "armG" }, { "GrabLiftStrengthMult", "liftStrength" },
+    { "GrabStrengthMaxMult", "strengthMax" }, { "GrabFighterMaxVelocity", "fighterVel" },
+    { "GrabCarryMaxVelocity", "carryVel" }, { "GrabLiftRiseSpeed", "riseSpeed" },
+    { "GrabFighterLead", "lead" }, { "SlamWindow", "slamWindow" },
+    { "ArmForce", "armForce" }, { "ArmMaxVelocity", "armVel" },
+}
+
+local function applyConfig()
+    if not (Config and ORIG) then return end
+    pcall(function()
+        for _, key in ipairs(CONFIG_KEYS) do Config[key] = ORIG[key] end
+        local function scale(key, factor)
+            local base = Config[key]
+            if type(base) == "number" then Config[key] = base * factor
+            elseif type(base) == "table" then
+                local copy = {}
+                for k, v in pairs(base) do copy[k] = type(v) == "number" and v * factor or v end
+                Config[key] = copy
+            end
+        end
+        local function raise(key, factor, floor)
+            local base = Config[key]
+            if type(base) == "number" then Config[key] = math.max(base * factor, floor) end
+        end
+        if S.autoGuard or S.autoCounter then
+            Config.HighGuardDelay = 0; Config.GuardForce = 3200
+            Config.GuardResponsiveness = 180; Config.GuardMaxVelocity = 80
+            Config.HighGuardSwingFrom = 999; Config.HighGuardSwingTo = 999
+        end
+        if S.unbreak then
+            Config.FallAngle = 180; Config.FallAngleDown = 180; Config.KnockdownPush = 0
+            Config.UprightTorque = ORIG.UprightTorque * 2.5
+            Config.UprightGain = ORIG.UprightGain * 2
+            Config.BalanceRecovery = 100
+        end
+        if S.noWallSlam then
+            Config.BodyHitMinImpulse = 9e9; Config.BodyHitCooldown = 9e9
+        end
+        if ORIG.WalkSpeed and ORIG.SprintSpeed and ORIG.MoveAcceleration and ORIG.JumpVelocity then
+            if S.movementBoost then
+                Config.WalkSpeed = ORIG.WalkSpeed * 1.65; Config.SprintSpeed = ORIG.SprintSpeed * 1.65
+                Config.MoveAcceleration = ORIG.MoveAcceleration * 1.65; Config.JumpVelocity = ORIG.JumpVelocity * 1.5
+                Config.JumpCost = 0; Config.SprintDrain = 0
+                Config.WallJumpWindow = math.max(tonumber(ORIG.WallJumpWindow) or 0.3, 0.5)
+            end
+        end
+        if S.noSlowdown and not physicsSuspend then
+            for _, key in ipairs({ "MoveAcceleration", "BrakingDeceleration", "BigBodyMaxAcceleration" }) do
+                if type(Config[key]) == "number" then Config[key] = 1e6 end
+            end
+            scale("PelvisMaxForceG", 4)
+        end
+        if S.fasterTurn and not physicsSuspend then
+            scale("CapsuleMaxDislocation", 8); raise("UprightGain", 3, 45)
+            raise("UprightMaxAngularVelocity", 4, 40); scale("UprightTorque", 3)
+            if type(Config.MoveLean) == "number" then Config.MoveLean = 0 end
+        end
+        if S.antiRagdoll and not physicsSuspend then
+            if type(Config.FallAngle) == "number" then Config.FallAngle = 1e6 end
+            if type(Config.FallAngleDown) == "number" then Config.FallAngleDown = 1e6 end
+            if type(Config.GrabHeldSupport) == "table" then Config.GrabHeldSupport = { 1, 1 } end
+            scale("UprightTorque", 4); raise("UprightGain", 1, 30); scale("UprightMaxAngularVelocity", 3)
+        end
+        if S.instantGetUp then
+            for _, key in ipairs({ "GetUpGain", "GetUpInterp" }) do
+                if type(Config[key]) == "number" then Config[key] = 1e4 end
+            end
+        end
+        if S.infWallJump then
+            if type(Config.WallJumpCooldown) == "number" then Config.WallJumpCooldown = 0 end
+            if type(Config.WallJumpWindow) == "number" then Config.WallJumpWindow = math.max(Config.WallJumpWindow, 1) end
+        end
+        if S.foreverGrab then
+            scale("GrabBreakDistance", 25); scale("GrabBreakTime", 25)
+            if type(Config.GrabFighterMaxTime) == "number" then Config.GrabFighterMaxTime = math.huge end
+        end
+        if ORIG.KnockbackSpeed and ORIG.KnockbackMax and ORIG.KnockbackLift and ORIG.StrengthKnockback then
+            if S.customKnockup then
+                Config.KnockbackSpeed = 2.4; Config.KnockbackMax = 160
+                Config.KnockbackLift = 0.7; Config.StrengthKnockback = 3.0
+                Config.KnockdownPush = 22 * S.incomingMult
+            end
+        end
+        for _, pair in ipairs(GRAB_SCALES) do
+            local factor = tonumber(S[pair[2]]) or 1
+            if math.abs(factor - 1) > 0.001 then scale(pair[1], factor) end
+        end
+        if type(ORIG.grabStrength) == "function" and (tonumber(S.grabStrength) or 0) > 0.001 then
+            local base, aim = ORIG.grabStrength, tonumber(S.grabStrength)
+            Config.grabStrength = function(...)
+                local ok, result = pcall(base, ...)
+                return math.max(ok and tonumber(result) or 0, aim)
+            end
+        end
+        if type(ORIG.grabOneHandLift) == "function" and (tonumber(S.oneHandLift) or 0) > 0.001 then
+            local base, aim = ORIG.grabOneHandLift, tonumber(S.oneHandLift)
+            Config.grabOneHandLift = function(...)
+                local ok, result = pcall(base, ...)
+                return math.max(ok and tonumber(result) or 0, aim)
+            end
+        end
+        if type(ORIG.grabUpgrade) == "function" and math.abs((tonumber(S.grabUpgrade) or 1) - 1) > 0.001 then
+            local base, aim = ORIG.grabUpgrade, tonumber(S.grabUpgrade) or 1
+            Config.grabUpgrade = function(...)
+                local ok, result = pcall(base, ...)
+                return math.max(ok and tonumber(result) or 1, 1) * aim
+            end
+        end
+    end)
+end
+
+local function apply()
+    Attr.apply()
+    applyFlySpeed()
+    applyConfig()
+end
+
+local Controller = nil
+do
+    local mod = hpFolder and hpFolder:FindFirstChild("Controller")
+    if mod then
+        local ok, res = pcall(require, mod)
+        if ok and type(res) == "table" then Controller = res end
+    end
+end
+
+local receiveOrig, receiveHook = nil, nil
+if Controller and type(rawget(Controller, "receiveHit")) == "function" then
+    local frozen = false
+    pcall(function() frozen = table.isfrozen(Controller) end)
+    if not frozen then
+        receiveOrig = rawget(Controller, "receiveHit")
+        receiveHook = function(self, part, impulse, getUpLoss, balanceLoss, extraVel, localPos, ...)
+            if self.char == lp.Character then
+                if S.unbreak then
+                    if type(getUpLoss) == "number" then getUpLoss = 0 end
+                    if type(balanceLoss) == "number" then balanceLoss = 0 end
+                end
+                local m = S.incomingMult
+                if m < 0.999 then
+                    if typeof(impulse) == "Vector3" then impulse = impulse * m end
+                    if typeof(extraVel) == "Vector3" then extraVel = extraVel * m end
+                    if type(getUpLoss) == "number" then getUpLoss = getUpLoss * m end
+                    if type(balanceLoss) == "number" then balanceLoss = balanceLoss * m end
+                end
+            end
+            return receiveOrig(self, part, impulse, getUpLoss, balanceLoss, extraVel, localPos, ...)
+        end
+        Controller.receiveHit = receiveHook
+        if rawget(Controller, "receiveHit") ~= receiveHook then receiveOrig, receiveHook = nil, nil end
+    end
+end
+
+local stepOrig, stepHook = nil, nil
+if Controller and type(rawget(Controller, "step")) == "function" then
+    local frozen = false
+    pcall(function() frozen = table.isfrozen(Controller) end)
+    if not frozen then
+        stepOrig = rawget(Controller, "step")
+        stepHook = function(self, ...)
+            local before = type(self) == "table" and self.kickStart or nil
+            local packed = table.pack(stepOrig(self, ...))
+            if type(self) == "table" and self.char == lp.Character then
+                if moveHandler then pcall(moveHandler, self) end
+                if S.kickBoost and not moveActive and runKickStep then pcall(runKickStep, self, before) end
+            end
+            return table.unpack(packed, 1, packed.n)
+        end
+        Controller.step = stepHook
+        if rawget(Controller, "step") ~= stepHook then stepOrig, stepHook = nil, nil end
+    end
+end
+
+local ctrl, ctrlScanAt = nil, 0
+local function ctrlValid(c)
+    return type(c) == "table" and c.char == lp.Character and not c.destroyed and type(c.input) == "table"
+end
+local function findCtrl()
+    if type(filtergc) ~= "function" then return nil end
+    local ok, res = pcall(function() return filtergc("table", { Keys = { "char", "opts", "stamina" } }, true) end)
+    if ok and ctrlValid(res) then return res end
+    return nil
+end
+local function getCtrl()
+    if ctrlValid(ctrl) then return ctrl end
+    local now = os.clock()
+    if now - ctrlScanAt >= 0.5 then ctrlScanAt = now; ctrl = findCtrl() end
+    return ctrl
+end
+
+local pickupApi, pickupScanAt = nil, 0
+local function getPickup()
+    if type(pickupApi) == "table" and type(pickupApi.pickup) == "function" and type(pickupApi.event) == "userdata" then
+        return pickupApi
+    end
+    local now = os.clock()
+    if now - pickupScanAt >= 0.5 then
+        pickupScanAt = now
+        if type(filtergc) == "function" then
+            local ok, res = pcall(function() return filtergc("table", { Keys = { "pickup", "twoHands", "lib" } }, true) end)
+            if ok and type(res) == "table" and type(res.pickup) == "function" and type(res.event) == "userdata" then
+                pickupApi = res
+            end
+        end
+    end
+    return pickupApi
+end
+
+local KICK_RANGE = 14
+local kickActive = setmetatable({}, { __mode = "k" })
+runKickStep = function(self, before)
+    if type(self.parts) ~= "table" or type(self.lastVel) ~= "table" or not self.parts.LowerTorso then return end
+    if self.kickStart ~= before then kickActive[self] = self.kickStart end
+    local started = kickActive[self]
+    if not started then return end
+    local elapsed = os.clock() - started
+    if elapsed > 0.45 then kickActive[self] = nil; return end
+    if elapsed < 0.12 then return end
+    local root = self.parts.LowerTorso
+    local target, bestD = nil, KICK_RANGE
+    for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+        if model ~= self.char and model:IsA("Model") then
+            local torso = model:FindFirstChild("UpperTorso")
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            if torso and hum and hum.Health > 0 then
+                local d = (torso.Position - root.Position).Magnitude
+                if d < bestD then target, bestD = torso, d end
+            end
+        end
+    end
+    local direction
+    if target then
+        local delta = target.Position - root.Position
+        if delta.Magnitude < 0.01 then return end
+        direction = delta.Unit
+    else
+        direction = CFrame.Angles(0, tonumber(self.yaw) or 0, 0).LookVector
+    end
+    local side = self.kickSide or "Right"
+    local force = math.clamp(tonumber(S.kickForce) or 90, 10, 300)
+    for _, name in ipairs({ side .. "Foot", side .. "LowerLeg" }) do self.lastVel[name] = direction * force end
+end
+
+local wrappedOpts, wrappedFn, wrappedOrig = nil, nil, nil
+local hitboxProxy = {}
+local HITBOX_PARTS = {
+    "Head", "UpperTorso", "LowerTorso",
+    "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm",
+    "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg",
+}
+local function ensureOnHit()
+    local c = getCtrl()
+    if not c or type(c.opts) ~= "table" then return end
+    local opts = c.opts
+    if wrappedOpts == opts and opts.onHit == wrappedFn then return end
+    local orig = opts.onHit
+    if type(orig) ~= "function" then return end
+    local fn
+    fn = function(hitData, ...)
+        if type(hitData) ~= "table" then return orig(hitData, ...) end
+        local copy = hitData
+        if S.hitbox and hitboxProxy[hitData.target] and typeof(hitData.part) == "Instance" then
+            local model = hitData.target.Parent
+            local handPos = hitData.part.Position
+            local best, bestD = nil, nil
+            if model then
+                for _, name in ipairs(HITBOX_PARTS) do
+                    local p = model:FindFirstChild(name)
+                    if p and p:IsA("BasePart") then
+                        local d = (p.Position - handPos).Magnitude
+                        if not bestD or d < bestD then best, bestD = p, d end
+                    end
+                end
+            end
+            if not best or bestD > 7 then
+                local cd = c.cooldowns and c.cooldowns[hitData.character]
+                if cd then cd[hitData.part.Name] = nil end
+                return
+            end
+            copy = table.clone(hitData); copy.target = best
+        end
+        if S.power and typeof(copy.velocity) == "Vector3" then
+            local v = copy.velocity
+            local dir = v.Magnitude > 0.01 and v.Unit or Vector3.new(0, 0, -1)
+            if copy == hitData then copy = table.clone(hitData) end
+            copy.velocity = dir * math.clamp(S.hitSpeed, MIN_HIT, MAX_HIT)
+        end
+        return orig(copy, ...)
+    end
+    pcall(function() opts.onHit = fn end)
+    if opts.onHit == fn then wrappedOpts, wrappedFn, wrappedOrig = opts, fn, orig end
+end
+
+local swingL, swingR = false, false
+local touchSwipe = { amount = 0, at = 0 }
+local swingCooldowns = setmetatable({}, { __mode = "k" })
+
+local function armParts(ch, left, right)
+    local hands = {}
+    if right then
+        local h = ch:FindFirstChild("RightHand") or ch:FindFirstChild("Right Arm")
+        local a = ch:FindFirstChild("RightLowerArm")
+        if h and h:IsA("BasePart") then table.insert(hands, h) end
+        if a and a:IsA("BasePart") then table.insert(hands, a) end
+    end
+    if left then
+        local h = ch:FindFirstChild("LeftHand") or ch:FindFirstChild("Left Arm")
+        local a = ch:FindFirstChild("LeftLowerArm")
+        if h and h:IsA("BasePart") then table.insert(hands, h) end
+        if a and a:IsA("BasePart") then table.insert(hands, a) end
+    end
+    return hands
+end
+
+local function headOf(model)
+    local head = model:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then return head end
+    return model:FindFirstChild("HumanoidRootPart")
+end
+
+local function headStrike(myChar, target, now)
+    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+    local tHum = target:FindFirstChildOfClass("Humanoid")
+    local tHead = headOf(target)
+    if not (myRoot and tHead and tHum) or tHum.Health <= 0 then return end
+    local last = swingCooldowns[target]
+    local cd = S.rapidStrike and 0.08 or 0.22
+    if last and now - last < cd then return end
+    swingCooldowns[target] = now
+    local raw = tHead.Position - myRoot.Position
+    local flat = Vector3.new(raw.X, 0, raw.Z)
+    if flat.Magnitude < 0.05 then
+        local look = myRoot.CFrame.LookVector
+        flat = Vector3.new(look.X, 0, look.Z)
+    end
+    local pushDir = flat.Magnitude > 0.01 and flat.Unit or Vector3.new(0, 0, -1)
+    local both = swingL and swingR
+    local handMult = both and 1.35 or 1
+    local scale = math.clamp(tonumber(S.powerMult) or 6, 2, 20)
+    local pushVel = pushDir * (scale * 17 * handMult) + Vector3.new(0, math.clamp(scale * 3.5 * handMult, 8, 75), 0)
+    local hands = armParts(myChar, swingL, swingR)
+    local touches = math.min(scale, 8)
+    if both then touches = math.min(touches + 2, 10) end
+    local savedCF, savedVel = myRoot.CFrame, myRoot.AssemblyLinearVelocity
+    for _, hand in ipairs(hands) do
+        pcall(function()
+            hand.CFrame = tHead.CFrame
+            hand.AssemblyLinearVelocity = pushVel
+            if firetouchinterest then
+                for _ = 1, touches do
+                    firetouchinterest(hand, tHead, 0)
+                    firetouchinterest(hand, tHead, 1)
+                end
+            end
+        end)
+    end
+    pcall(function()
+        myRoot.CFrame = savedCF
+        myRoot.AssemblyLinearVelocity = savedVel
+        myRoot.AssemblyAngularVelocity = Vector3.zero
+        for _, hand in ipairs(hands) do
+            hand.AssemblyLinearVelocity = savedVel
+            hand.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+    pcall(function() tHead.AssemblyLinearVelocity = pushVel end)
+    for _, part in ipairs(target:GetDescendants()) do
+        if part:IsA("BasePart") then pcall(function() part.AssemblyLinearVelocity = pushVel end) end
+    end
+end
+
+local function punchStep(now)
+    if not S.punchPower or not (swingL or swingR) then return end
+    local ch = lp.Character
+    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local moved = UserInputService:GetMouseDelta().Magnitude
+    if os.clock() - touchSwipe.at < 0.15 then moved = math.max(moved, touchSwipe.amount) end
+    touchSwipe.amount = 0
+    if moved < 5.5 then return end
+    local reach = S.hitbox and (S.hitboxSize + 4) or 8.5
+    local cam = workspace.CurrentCamera
+    local look = cam and cam.CFrame.LookVector or root.CFrame.LookVector
+    local lookFlat = Vector3.new(look.X, 0, look.Z)
+    if lookFlat.Magnitude < 0.05 then
+        local rl = root.CFrame.LookVector
+        lookFlat = Vector3.new(rl.X, 0, rl.Z)
+    end
+    if lookFlat.Magnitude < 0.05 then return end
+    lookFlat = lookFlat.Unit
+    for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+        if model ~= ch and model:IsA("Model") then
+            local tHum = model:FindFirstChildOfClass("Humanoid")
+            local tHead = headOf(model)
+            if tHum and tHead and tHum.Health > 0 then
+                local to = tHead.Position - root.Position
+                if to.Magnitude <= reach then
+                    local flat = Vector3.new(to.X, 0, to.Z)
+                    if flat.Magnitude > 0.05 and flat.Unit:Dot(lookFlat) > 0.3 then headStrike(ch, model, now) end
+                end
+            end
+        end
+    end
+end
+
+local noclipSaved = setmetatable({}, { __mode = "k" })
+local function noClipStep()
+    local ch = lp.Character
+    if not ch then return end
+    for _, part in ipairs(ch:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if noclipSaved[part] == nil then noclipSaved[part] = part.CanCollide end
+            if part.CanCollide then pcall(function() part.CanCollide = false end) end
+        end
+    end
+end
+local function noClipOff()
+    for part, was in pairs(noclipSaved) do
+        if part.Parent then pcall(function() part.CanCollide = was end) end
+    end
+    table.clear(noclipSaved)
+end
+
+local espPool, espFrame = {}, 0
+local ESP_COLOR = Color3.fromRGB(241, 242, 244)
+local function espDraw(model)
+    local e = {}
+    local box = Drawing.new("Square")
+    box.Color = ESP_COLOR; box.Thickness = 1; box.Filled = false; box.Transparency = 1; box.Visible = false
+    e.box = box
+    local barBg = Drawing.new("Square")
+    barBg.Color = Color3.fromRGB(10, 14, 12); barBg.Filled = true; barBg.Transparency = 0.4; barBg.Visible = false
+    e.barBg = barBg
+    local bar = Drawing.new("Square")
+    bar.Color = Color3.fromRGB(116, 190, 108); bar.Filled = true; bar.Transparency = 1; bar.Visible = false
+    e.bar = bar
+    local tr = Drawing.new("Line")
+    tr.Color = ESP_COLOR; tr.Thickness = 1; tr.Transparency = 0.7; tr.Visible = false
+    e.tracer = tr
+    local name = Drawing.new("Text")
+    name.Size = 12; name.Center = true; name.Outline = true; name.OutlineColor = Color3.new(0, 0, 0)
+    name.Color = ESP_COLOR; name.Visible = false
+    e.name = name
+    local dist = Drawing.new("Text")
+    dist.Size = 11; dist.Center = true; dist.Outline = true; dist.OutlineColor = Color3.new(0, 0, 0)
+    dist.Color = Color3.fromRGB(164, 169, 178); dist.Visible = false
+    e.dist = dist
+    local hl = Instance.new("Highlight")
+    hl.Name = "HPMenuGlow"; hl.FillColor = C.accent; hl.OutlineColor = C.text
+    hl.FillTransparency = 0.6; hl.OutlineTransparency = 0.2
+    pcall(function() hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end)
+    e.hl = hl
+    espPool[model] = e
+    return e
+end
+local function espHide(e)
+    e.box.Visible = false; e.barBg.Visible = false; e.bar.Visible = false
+    e.tracer.Visible = false; e.name.Visible = false; e.dist.Visible = false
+    if e.hl.Parent then e.hl.Parent = nil end
+end
+local function espDrop(e)
+    pcall(function() e.box:Remove() end); pcall(function() e.barBg:Remove() end)
+    pcall(function() e.bar:Remove() end); pcall(function() e.tracer:Remove() end)
+    pcall(function() e.name:Remove() end); pcall(function() e.dist:Remove() end)
+    pcall(function() e.hl:Destroy() end)
+end
+local function espClear()
+    for model, e in pairs(espPool) do espDrop(e); espPool[model] = nil end
+end
+local function espStep()
+    local cam = workspace.CurrentCamera
+    local myChar = lp.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local myPos = myRoot and myRoot.Position
+    espFrame += 1
+    local vp = cam and cam.ViewportSize or Vector2.new(1, 1)
+    local anchor = Vector2.new(vp.X * 0.5, vp.Y)
+    if cam and myPos then
+        for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+            local ready = model:IsA("Model") and model:GetAttribute("HP_Ready") and model:GetAttribute("Unconscious") ~= true
+            if model ~= myChar and ready then
+                local root = model:FindFirstChild("HumanoidRootPart")
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    local dist = (root.Position - myPos).Magnitude
+                    if dist <= S.espMax then
+                        local pos, onScreen = cam:WorldToViewportPoint(root.Position)
+                        if onScreen and pos.Z > 0 then
+                            local topPos = cam:WorldToViewportPoint(root.Position + Vector3.new(0, 2.8, 0))
+                            local botPos = cam:WorldToViewportPoint(root.Position - Vector3.new(0, 3.2, 0))
+                            local h = math.max(math.abs(topPos.Y - botPos.Y), 16)
+                            local w = h * 0.6
+                            local left = pos.X - w * 0.5
+                            local e = espPool[model] or espDraw(model)
+                            e.stamp = espFrame
+                            e.box.Size = Vector2.new(w, h); e.box.Position = Vector2.new(left, topPos.Y); e.box.Visible = S.espBox
+                            local plr = Players:GetPlayerFromCharacter(model)
+                            e.name.Text = plr and plr.DisplayName or model.Name
+                            e.name.Position = Vector2.new(pos.X, topPos.Y - 20); e.name.Visible = S.espName
+                            e.dist.Text = string.format("%d studs", math.floor(dist + 0.5))
+                            e.dist.Position = Vector2.new(pos.X, botPos.Y + 3); e.dist.Visible = S.espDist
+                            local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                            e.barBg.Size = Vector2.new(3, h); e.barBg.Position = Vector2.new(left - 6, topPos.Y); e.barBg.Visible = S.espHealth
+                            local fh = math.max(h * frac, 1)
+                            e.bar.Size = Vector2.new(3, fh); e.bar.Position = Vector2.new(left - 6, topPos.Y + h - fh)
+                            e.bar.Color = frac > 0.5 and Color3.fromRGB(116, 190, 108) or frac > 0.25 and Color3.fromRGB(227, 184, 92) or Color3.fromRGB(200, 106, 95)
+                            e.bar.Visible = S.espHealth
+                            e.tracer.From = anchor; e.tracer.To = Vector2.new(pos.X, botPos.Y); e.tracer.Visible = S.espTracer
+                            if S.espHeat then
+                                if e.hl.Parent ~= model then e.hl.Parent = model end
+                                e.hl.Adornee = model
+                                e.hl.FillColor = C.accent
+                            elseif e.hl.Parent then e.hl.Parent = nil end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for model, e in pairs(espPool) do
+        if e.stamp ~= espFrame then
+            espHide(e)
+            if not model.Parent then espDrop(e); espPool[model] = nil end
+        end
+    end
+end
+
+local AURA_HEAD = { "Head" }
+local AURA_TORSO = { "UpperTorso", "Torso", "LowerTorso" }
+local AURA_NEAR = { "Head", "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart" }
+local function pickHitPart(model, fromPos, mode)
+    if mode == "Head" or mode == "Torso" then
+        local pool = mode == "Head" and AURA_HEAD or AURA_TORSO
+        for _, n in ipairs(pool) do
+            local p = model:FindFirstChild(n)
+            if p and p:IsA("BasePart") and (p.Position - fromPos).Magnitude <= 9 then return p end
+        end
+        return nil
+    end
+    local best, bestD = nil, 6.8
+    for _, n in ipairs(AURA_NEAR) do
+        local p = model:FindFirstChild(n)
+        if p and p:IsA("BasePart") then
+            local d = (p.Position - fromPos).Magnitude
+            if d <= bestD then best, bestD = p, d end
+        end
+    end
+    return best
+end
+
+local function auraStep(now, c)
+    if type(c.opts) ~= "table" or type(c.opts.onHit) ~= "function" then return end
+    if c.destroyed or c.state == "dead" or not c.parts or not c.cooldowns or not c.climbing then return end
+    if saferActive or grabbedActive or armHitting then return end
+    local myChar = lp.Character
+    local torso = c.parts.UpperTorso
+    if not myChar or not torso then return end
+    local hands = {}
+    if c.parts.RightHand and not (c.grab and c.grab.Right) then table.insert(hands, c.parts.RightHand) end
+    if c.parts.LeftHand and not (c.grab and c.grab.Left) then table.insert(hands, c.parts.LeftHand) end
+    if #hands == 0 then return end
+    local candidates = {}
+    for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+        local ready = model ~= myChar and model:IsA("Model") and model:GetAttribute("HP_Ready")
+        if ready and (c.climbing[model] or 0) <= now then
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            local root = model:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and root and (root.Position - torso.Position).Magnitude <= S.auraRange + 2 then
+                table.insert(candidates, { model = model, hp = hum.Health })
+            end
+        end
+    end
+    if S.lowHpFocus and #candidates > 1 then
+        table.sort(candidates, function(a, b) return a.hp < b.hp end)
+    end
+    local interval = S.rapidStrike and math.min(S.auraInterval, 0.06) or S.auraInterval
+    for _, item in ipairs(candidates) do
+        local model = item.model
+        local cd = c.cooldowns[model]
+        if not cd then cd = {}; c.cooldowns[model] = cd end
+        for _, striker in ipairs(hands) do
+            local last = cd[striker.Name]
+            if not last or now - last >= interval then
+                local hitPart = pickHitPart(model, striker.Position, S.auraPart)
+                if hitPart then
+                    local delta = hitPart.Position - striker.Position
+                    local dir = delta.Magnitude > 0.01 and delta.Unit or Vector3.new(0, 0, -1)
+                    cd[striker.Name] = now
+                    pcall(c.opts.onHit, {
+                        part = striker, target = hitPart, character = model, velocity = dir * S.hitSpeed,
+                    })
+                    return
+                end
+            end
+        end
+    end
+end
+
+local function aimStep(c)
+    if type(c.input) ~= "table" then return end
+    local myChar = lp.Character
+    local upper = myChar and myChar:FindFirstChild("UpperTorso")
+    if not upper then return end
+    local myPos = upper.Position
+    local best, bestScore = nil, math.huge
+    for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+        local ready = model:IsA("Model") and model:GetAttribute("HP_Ready") and model:GetAttribute("Unconscious") ~= true
+        if model ~= myChar and ready then
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            local part = model:FindFirstChild("Head") or model:FindFirstChild("UpperTorso")
+            if hum and hum.Health > 0 and part and part:IsA("BasePart") then
+                local d = (part.Position - myPos).Magnitude
+                if d <= S.aimRange then
+                    local score = S.lowHpFocus and (hum.Health * 10 + d) or d
+                    if score < bestScore then best, bestScore = part, score end
+                end
+            end
+        end
+    end
+    if not best then return end
+    local yaw = tonumber(c.yaw) or tonumber(c.input.yaw) or 0
+    local torsoCF = CFrame.new(myPos) * CFrame.Angles(0, yaw, 0)
+    local localDir = torsoCF:VectorToObjectSpace(best.Position - myPos)
+    if localDir.Magnitude < 0.01 then return end
+    local aimRadius = Config and tonumber(Config.AimRadius) or 90
+    local yawScale = Config and tonumber(Config.ArmYawScale) or 1.25
+    local yawDeg = math.deg(math.atan2(localDir.X, -localDir.Z))
+    local elevDeg = math.deg(math.asin(math.clamp(localDir.Unit.Y, -1, 1)))
+    pcall(function()
+        c.input.aimTarget = Vector2.new(
+            math.clamp(yawDeg / yawScale, -aimRadius, aimRadius),
+            math.clamp(elevDeg, -aimRadius, aimRadius)
+        )
+    end)
+end
+
+local brakeParams = RaycastParams.new()
+brakeParams.FilterType = Enum.RaycastFilterType.Exclude
+local function fallBrakeStep()
+    local ch = lp.Character
+    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local v = root.AssemblyLinearVelocity
+    if v.Y > -28 then return end
+    brakeParams.FilterDescendantsInstances = { ch }
+    local hit = workspace:Raycast(root.Position, Vector3.new(0, -10, 0), brakeParams)
+    if hit then pcall(function() root.AssemblyLinearVelocity = Vector3.new(v.X, -8, v.Z) end) end
+end
+local function antiFallStep()
+    local ch = lp.Character
+    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local vel = root.AssemblyLinearVelocity
+    if vel.Y >= -12 then return end
+    brakeParams.FilterDescendantsInstances = { ch }
+    local hit = workspace:Raycast(root.Position, Vector3.new(0, -14, 0), brakeParams)
+    local maxSafeFall = (hit and hit.Instance and hit.Instance.CanCollide) and -10 or -24
+    if vel.Y >= maxSafeFall then return end
+    local deltaY = maxSafeFall - vel.Y
+    for _, part in ipairs(ch:GetDescendants()) do
+        if part:IsA("BasePart") then
+            pcall(function()
+                local pv = part.AssemblyLinearVelocity
+                part.AssemblyLinearVelocity = Vector3.new(pv.X, pv.Y + deltaY, pv.Z)
+            end)
+        end
+    end
+end
+
+local GUARD_RANGE = 7.5
+local STRIKE_PARTS = { "LeftHand", "RightHand", "LeftLowerArm", "RightLowerArm", "LeftFoot", "RightFoot" }
+local autoGuarding = setmetatable({}, { __mode = "k" })
+local lastCounterAt = 0
+
+local function findIncomingAttacker(myChar, myHead)
+    for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+        if model:IsA("Model") and model ~= myChar then
+            if model:GetAttribute("HP_Ready") and model:GetAttribute("Unconscious") ~= true then
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                local torso = model:FindFirstChild("UpperTorso")
+                if hum and hum.Health > 0 and torso and (torso.Position - myHead.Position).Magnitude <= GUARD_RANGE + 3 then
+                    for _, partName in ipairs(STRIKE_PARTS) do
+                        local limb = model:FindFirstChild(partName)
+                        if limb and limb:IsA("BasePart") then
+                            local toHead = myHead.Position - limb.Position
+                            local dist = toHead.Magnitude
+                            local vel = limb.AssemblyLinearVelocity
+                            if dist <= GUARD_RANGE and vel.Magnitude >= 8 and dist > 0.01 and vel:Dot(toHead.Unit) > 4 then
+                                return model
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function guardStep(c)
+    if type(c.input) ~= "table" then return end
+    local myChar = lp.Character
+    local head = c.parts and c.parts.Head
+    local can = c.parts and not c.destroyed and c.state ~= "dead" and not c.driving
+        and myChar and myChar:GetAttribute("Unconscious") ~= true
+    local grabbing = c.grab and (c.grab.Left or c.grab.Right)
+    local attacker = (can and head and not grabbing) and findIncomingAttacker(myChar, head) or nil
+    if attacker then
+        pcall(function()
+            c.input.guardLeft = true; c.input.guardRight = true
+            c.highGuard = 1; c.guardStrike = 0
+        end)
+        autoGuarding[c] = true
+        if S.autoCounter and type(c.opts) == "table" and type(c.opts.onHit) == "function" then
+            local now = os.clock()
+            if now - lastCounterAt >= 0.25 then
+                local striker = c.parts.RightHand or c.parts.LeftHand
+                local hitPart = attacker:FindFirstChild("Head") or attacker:FindFirstChild("UpperTorso")
+                if striker and hitPart then
+                    lastCounterAt = now
+                    local dir = (hitPart.Position - striker.Position)
+                    dir = dir.Magnitude > 0.01 and dir.Unit or Vector3.new(0, 0, -1)
+                    pcall(c.opts.onHit, {
+                        part = striker, target = hitPart, character = attacker, velocity = dir * math.max(S.hitSpeed, 75),
+                    })
+                end
+            end
+        end
+    elseif autoGuarding[c] then
+        autoGuarding[c] = nil
+        pcall(function() c.input.guardLeft = false; c.input.guardRight = false end)
+    end
+end
+local function guardReleaseAll()
+    for c in pairs(autoGuarding) do
+        if type(c.input) == "table" then pcall(function() c.input.guardLeft = false; c.input.guardRight = false end) end
+    end
+    table.clear(autoGuarding)
+end
+
+local GrabAux = (function()
+    local ARM_PARTS = { Left = { "LeftHand", "LeftLowerArm", "LeftUpperArm" }, Right = { "RightHand", "RightLowerArm", "RightUpperArm" } }
+    local ARM_HIT_SPEED, ARM_COOLDOWN, GRAB_NEAR = 45, 0.15, 8
+    local armLast = setmetatable({}, { __mode = "k" })
+    local slick = setmetatable({}, { __mode = "k" })
+    local slickBase = setmetatable({}, { __mode = "k" })
+    local slickLevel = setmetatable({}, { __mode = "k" })
+    local function changed(v, b) return math.abs(v - b) > 0.001 end
+    local function touchesChar(root, myChar)
+        local function check(obj)
+            for _, prop in ipairs({ "Attachment0", "Attachment1", "Part0", "Part1" }) do
+                local ok, val = pcall(function() return obj[prop] end)
+                if ok and typeof(val) == "Instance" and val:IsDescendantOf(myChar) then return true end
+            end
+            return false
+        end
+        if check(root) then return true end
+        for _, obj in ipairs(root:GetDescendants()) do if check(obj) then return true end end
+        return false
+    end
+    local function gripSides(model, myChar, myTorso)
+        local sides = {}
+        for _, side in ipairs({ "Left", "Right" }) do
+            local hand = model:FindFirstChild(side .. "Hand")
+            if hand then
+                for _, child in ipairs(hand:GetChildren()) do
+                    if child:FindFirstChild("Lift") and (touchesChar(child, myChar) or (hand.Position - myTorso.Position).Magnitude <= GRAB_NEAR) then
+                        sides[side] = true; break
+                    end
+                end
+            end
+        end
+        return sides
+    end
+    local function freeHands(c)
+        local hands = {}
+        if type(c.parts) ~= "table" then return hands end
+        if c.parts.RightHand and not (type(c.grab) == "table" and c.grab.Right) then table.insert(hands, c.parts.RightHand) end
+        if c.parts.LeftHand and not (type(c.grab) == "table" and c.grab.Left) then table.insert(hands, c.parts.LeftHand) end
+        return hands
+    end
+    local function strikeArm(ctrl, model, side, hands, now, speed)
+        local record = armLast[model]
+        if not record then record = {}; armLast[model] = record end
+        if record[side] and now - record[side] < ARM_COOLDOWN then return end
+        for _, striker in ipairs(hands) do
+            for _, name in ipairs(ARM_PARTS[side]) do
+                local part = model:FindFirstChild(name)
+                if part and part:IsA("BasePart") and (part.Position - striker.Position).Magnitude <= 6.8 then
+                    local delta = part.Position - striker.Position
+                    local dir = delta.Magnitude > 0.01 and delta.Unit or Vector3.new(0, 0, -1)
+                    record[side] = now; armHitting = true
+                    pcall(ctrl.opts.onHit, { part = striker, target = part, character = model, velocity = dir * speed })
+                    armHitting = false; return
+                end
+            end
+        end
+    end
+    local function antiGrabStep(now, c)
+        if not S.antiGrab or not c or c.destroyed or c.state == "dead" or c.driving then return end
+        if type(c.opts) ~= "table" or type(c.opts.onHit) ~= "function" or type(c.parts) ~= "table" then return end
+        local myChar, myTorso = lp.Character, c.parts.UpperTorso
+        if not myChar or not myTorso then return end
+        local speed, hands = math.clamp(ARM_HIT_SPEED, MIN_HIT, MAX_HIT), freeHands(c)
+        for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+            if model ~= myChar and model:IsA("Model") and model:GetAttribute("HP_Ready") and model:GetAttribute("Unconscious") ~= true then
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    for side in pairs(gripSides(model, myChar, myTorso)) do
+                        grabbedActive = true
+                        if model:GetAttribute("Broken_" .. side .. "Arm") ~= true and #hands > 0 then strikeArm(c, model, side, hands, now, speed) end
+                    end
+                end
+            end
+        end
+    end
+    local function slickOn(model)
+        for _, part in ipairs(model:GetChildren()) do
+            if part:IsA("BasePart") then
+                if slick[part] == nil then slick[part] = part.CustomPhysicalProperties or false; slickBase[part] = part.CurrentPhysicalProperties end
+                if slickLevel[part] ~= S.slip then
+                    slickLevel[part] = S.slip
+                    local props = slickBase[part]
+                    if props then
+                        part.CustomPhysicalProperties = PhysicalProperties.new(props.Density, props.Friction * (1 - S.slip), props.Elasticity, 100, props.ElasticityWeight)
+                    end
+                end
+            end
+        end
+    end
+    local function slipOff(part, original)
+        if part.Parent then pcall(function() part.CustomPhysicalProperties = original or nil end) end
+        slick[part] = nil; slickBase[part] = nil; slickLevel[part] = nil
+    end
+    local function clearSlick()
+        for part, original in pairs(slick) do slipOff(part, original) end
+        table.clear(slick); table.clear(slickBase); table.clear(slickLevel)
+    end
+    local function grabTuneStep(c)
+        if not c or type(c.grab) ~= "table" or type(c.arm) ~= "table" or type(c.reach) ~= "table" then
+            if next(slick) ~= nil then clearSlick() end; return
+        end
+        local held = {}
+        for _, side in ipairs({ "Left", "Right" }) do
+            local info = c.grab[side]
+            if type(info) == "table" and info.kind == "fighter" and info.model and info.model.Parent then
+                held[info.model] = true
+                local arm = c.arm[side]
+                if arm and changed(tonumber(S.oneHandLift) or 0, 0) then pcall(function() arm.lift = math.max(tonumber(arm.lift) or 0, tonumber(S.oneHandLift) or 0) end) end
+                local reach = c.reach[side]
+                local ap = type(reach) == "table" and reach.ap or nil
+                if ap then
+                    local mass = tonumber(c.mass) or 0
+                    if changed(tonumber(S.handForce) or 0, 0) then pcall(function() ap.MaxForce = math.max(tonumber(ap.MaxForce) or 0, mass * workspace.Gravity * (tonumber(S.handForce) or 0)) end) end
+                    if changed(tonumber(S.handVel) or 0, 0) then pcall(function() ap.MaxVelocity = math.max(tonumber(ap.MaxVelocity) or 0, tonumber(S.handVel) or 0) end) end
+                    if changed(tonumber(S.handResp) or 0, 0) then pcall(function() ap.Responsiveness = math.max(tonumber(ap.Responsiveness) or 0, tonumber(S.handResp) or 0) end) end
+                end
+                if changed(tonumber(S.liftBoost) or 1, 1) and type(c.parts) == "table" then
+                    local hand = c.parts[side .. "Hand"]
+                    local grip = hand and info.tag and hand:FindFirstChild(info.tag)
+                    local lift = grip and grip:FindFirstChild("Lift")
+                    local force = lift and lift:GetAttribute("Force")
+                    if typeof(force) == "Vector3" and not c.airborne and os.clock() >= (c.airborneUntil or 0) then pcall(function() lift.Force = force * S.liftBoost end) end
+                end
+                if changed(tonumber(S.slip) or 0, 0) then pcall(slickOn, info.model) end
+            end
+        end
+        for part, original in pairs(slick) do
+            local model = part.Parent and part:FindFirstAncestorOfClass("Model")
+            if not model or not held[model] or not changed(tonumber(S.slip) or 0, 0) then slipOff(part, original) end
+        end
+    end
+    local function updateSaferState(c)
+        saferActive = S.saferGrab == true and c ~= nil and type(c.grab) == "table" and (c.grab.Left or c.grab.Right) and true or false
+    end
+    return { antiGrabStep = antiGrabStep, grabTuneStep = grabTuneStep, updateSaferState = updateSaferState, clearSlick = clearSlick, freeHands = freeHands }
+end)()
+
+local airCtrl = nil
+local function airControlStep()
+    if S.airControl then
+        local c = getCtrl()
+        if c and type(c.opts) == "table" then
+            if c.opts.airControl ~= true then pcall(function() c.opts.airControl = true end) end
+            airCtrl = c
+        end
+    elseif airCtrl then
+        local c = airCtrl; airCtrl = nil
+        if type(c.opts) == "table" then pcall(function() c.opts.airControl = false end) end
+    end
+end
+
+local hitboxSaved = {}
+local function hitboxRestore(hrp)
+    local o = hitboxSaved[hrp]; hitboxSaved[hrp] = nil
+    if not o then return end
+    if o.ball then hitboxProxy[o.ball] = nil; pcall(function() o.ball:Destroy() end) end
+    if hrp and hrp.Parent then
+        pcall(function()
+            hrp.Size = o.Size; hrp.Transparency = o.Transparency; hrp.CanCollide = o.CanCollide
+            hrp.CanTouch = o.CanTouch; hrp.Massless = o.Massless; hrp.Material = o.Material; hrp.Color = o.Color
+        end)
+    end
+end
+local function restoreHitboxes()
+    for hrp in pairs(hitboxSaved) do hitboxRestore(hrp) end
+    table.clear(hitboxSaved); table.clear(hitboxProxy)
+end
+local function hitboxStep()
+    local sz = math.clamp(tonumber(S.hitboxSize) or 14, 2, 20)
+    local targetSize, reachSize = Vector3.new(sz, sz, sz), math.min(sz, 10)
+    local alive, myChar = {}, lp.Character
+    for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+        if model ~= myChar and model:IsA("Model") then
+            local hrp, hum = model:FindFirstChild("HumanoidRootPart"), model:FindFirstChildOfClass("Humanoid")
+            local torso = model:FindFirstChild("UpperTorso") or hrp
+            if hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 and torso then
+                alive[hrp] = true
+                local o = hitboxSaved[hrp]
+                if not o then
+                    local ball = Instance.new("Part")
+                    ball.Name = "RF_Hitbox"; ball.Shape = Enum.PartType.Ball; ball.Anchored = true
+                    ball.CanCollide = false; ball.CanQuery = false; ball.Massless = true; ball.Transparency = 1
+                    ball.Parent = model; hitboxProxy[ball] = hrp
+                    o = { Size = hrp.Size, Transparency = hrp.Transparency, CanCollide = hrp.CanCollide, CanTouch = hrp.CanTouch, Massless = hrp.Massless, Material = hrp.Material, Color = hrp.Color, ball = ball }
+                    hitboxSaved[hrp] = o
+                end
+                if o.ball then pcall(function() o.ball.Size = Vector3.new(reachSize, reachSize, reachSize); if o.ball.Parent ~= model then o.ball.Parent = model end; o.ball.CFrame = CFrame.new(torso.Position) end) end
+                pcall(function()
+                    if hrp.Size ~= targetSize then hrp.Size = targetSize end
+                    hrp.CanCollide = false; hrp.CanTouch = false; hrp.Massless = true
+                    hrp.Transparency = 0.78; hrp.Material = Enum.Material.ForceField; hrp.Color = C.accent
+                end)
+            end
+        end
+    end
+    for hrp in pairs(hitboxSaved) do if not alive[hrp] then hitboxRestore(hrp) end end
+    if myChar then local myHrp = myChar:FindFirstChild("HumanoidRootPart"); if myHrp and hitboxSaved[myHrp] then hitboxRestore(myHrp) end end
+end
+
+local farmNext = 0
+local function farmStep(now, c)
+    if type(c.opts) ~= "table" or type(c.opts.onHit) ~= "function" then return end
+    if c.destroyed or c.state == "dead" or not c.parts or not c.cooldowns or now < farmNext then return end
+    farmNext = now + 0.12
+    local myChar, torso = lp.Character, c.parts.UpperTorso
+    if not myChar or not torso then return end
+    local best, bestD = nil, S.farmRange
+    for _, model in ipairs(CollectionService:GetTagged("HP_Fighter")) do
+        if model ~= myChar and model:IsA("Model") and model:GetAttribute("HP_Ready") then
+            local hum, root = model:FindFirstChildOfClass("Humanoid"), model:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and root then
+                local d = (root.Position - torso.Position).Magnitude
+                if d <= bestD then best, bestD = model, d end
+            end
+        end
+    end
+    if not best or (c.climbing and (c.climbing[best] or 0) > now) then return end
+    local striker = c.parts.RightHand or c.parts.LeftHand or myChar:FindFirstChild("Head")
+    if not striker then return end
+    if bestD > 7 then
+        local root, myHum = best:FindFirstChild("HumanoidRootPart"), myChar:FindFirstChildOfClass("Humanoid")
+        if root and myHum then pcall(function() myHum:MoveTo(root.Position) end) end; return
+    end
+    local part = best:FindFirstChild("Head") or best:FindFirstChild("UpperTorso") or best:FindFirstChild("HumanoidRootPart")
+    if not part or not part:IsA("BasePart") then return end
+    local cd = c.cooldowns[best]; if not cd then cd = {}; c.cooldowns[best] = cd end
+    if cd.__farm and now - cd.__farm < 0.18 then return end
+    cd.__farm = now
+    local delta = part.Position - striker.Position
+    local dir = delta.Magnitude > 0.01 and delta.Unit or Vector3.new(0, 0, -1)
+    pcall(c.opts.onHit, { part = striker, target = part, character = best, velocity = dir * S.hitSpeed })
+end
+
+local function smooth(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+local function lerp(a, b, t) return a + (b - a) * t end
+local function stopMove()
+    if moveFinisher then pcall(moveFinisher) end
+    moveHandler = nil; moveFinisher = nil; moveActive = false; physicsSuspend = false
+end
+
+local function runSpinKick()
+    if moveActive or not Controller or not stepHook then return false end
+    moveActive = true; physicsSuspend = true; applyConfig()
+    local TURNS, DURATION, JUMP_SCALE, SPIN_DIRECTION, KICK_SIDE = 1, 0.6, 0.9, 1, "Right"
+    local SPREAD, SPREAD_SIGN, KICK_PITCH, OTHER_PITCH, HIP_TORQUE, RAMP = 1.25, 1, 0.6, 0.2, 3, 0.1
+    local LAND_MAX, LAND_GAIN, LAND_SPEED = 1.5, 14, 16
+    local started, finished, snapped, startTime = false, false, false, 0
+    local omega = 2 * math.pi * TURNS / DURATION * SPIN_DIRECTION
+    local wrapper
+    local function finish()
+        if finished then return end; finished = true
+        if moveHandler == wrapper then moveHandler = nil end
+        if moveFinisher == finish then moveFinisher = nil end
+        moveActive = false; physicsSuspend = false; applyConfig()
+    end
+    local function begin(self)
+        if self.state ~= "standing" or self.fallen or (self.hanging or 0) > 0 then return false end
+        local cost = Config and type(Config.KickCost) == "number" and Config.KickCost or 0
+        if (tonumber(self.stamina) or 0) < cost then return false end
+        if type(self._spend) == "function" then pcall(self._spend, self, cost) end
+        local jv = Config and type(Config.JumpVelocity) == "number" and Config.JumpVelocity or 20
+        local up = (tonumber(self.char:GetAttribute("HP_UpgradeJump")) or 1) * (tonumber(self.char:GetAttribute("HP_JumpMult")) or 1)
+        local lift = Vector3.new(0, jv * up * JUMP_SCALE, 0)
+        if type(self.bodyParts) == "table" then for _, p in ipairs(self.bodyParts) do p.AssemblyLinearVelocity += lift end end
+        startTime = os.clock(); self.kickSide = KICK_SIDE; self.kickStart = startTime; self.airborneUntil = startTime + DURATION
+        return true
+    end
+    local function spin(self)
+        if type(self.bodyParts) ~= "table" then return end
+        local total, center, velocity = 0, Vector3.zero, Vector3.zero
+        for _, p in ipairs(self.bodyParts) do local m = p.Mass; total += m; center += p.Position * m; velocity += p.AssemblyLinearVelocity * m end
+        if total <= 0 then return end
+        center /= total; velocity /= total
+        local angular = Vector3.new(0, omega, 0)
+        for _, p in ipairs(self.bodyParts) do p.AssemblyLinearVelocity = velocity + angular:Cross(p.Position - center); p.AssemblyAngularVelocity = angular end
+    end
+    local function spreadLegs(self, elapsed)
+        if type(self.drives) ~= "table" then return end
+        local blend = math.min(math.clamp(elapsed / RAMP, 0, 1), math.clamp((DURATION - elapsed) / RAMP, 0, 1))
+        for _, side in ipairs({ "Left", "Right" }) do
+            local sign = side == "Left" and -1 or 1
+            local pitch = side == KICK_SIDE and KICK_PITCH or OTHER_PITCH
+            local hip, knee, ankle = self.drives[side .. "Hip"], self.drives[side .. "Knee"], self.drives[side .. "Ankle"]
+            if hip and hip.att and hip.ao then hip.att.CFrame = hip.base * CFrame.Angles(pitch * blend, 0, sign * SPREAD_SIGN * SPREAD * blend); hip.ao.MaxTorque = hip.torque * HIP_TORQUE end
+            if knee and knee.att and knee.ao then knee.att.CFrame = knee.base; knee.ao.MaxTorque = knee.torque * HIP_TORQUE end
+            if ankle and ankle.att then ankle.att.CFrame = ankle.base end
+        end
+    end
+    local function uprightPart(part)
+        local up = part.CFrame.UpVector
+        if up.Y >= 0.985 then part.AssemblyAngularVelocity = Vector3.zero; return end
+        local axis = up:Cross(Vector3.yAxis)
+        if axis.Magnitude < 0.001 then axis = part.CFrame.RightVector end
+        part.AssemblyAngularVelocity = axis.Unit * math.min(math.acos(math.clamp(up.Y, -1, 1)) * LAND_GAIN, LAND_SPEED)
+    end
+    local function snapUpright(self)
+        local torso = self.parts and self.parts.LowerTorso
+        if not torso or torso.CFrame.UpVector.Y > 0.9 or not self.char then return end
+        local look = torso.CFrame.LookVector; local flat = Vector3.new(look.X, 0, look.Z)
+        if flat.Magnitude < 0.01 then local right = torso.CFrame.RightVector; flat = Vector3.new(-right.Z, 0, right.X) end
+        self.char:PivotTo((CFrame.lookAt(torso.Position, torso.Position + flat.Unit) * torso.CFrame:Inverse()) * self.char:GetPivot())
+        if type(self.bodyParts) == "table" then for _, p in ipairs(self.bodyParts) do p.AssemblyAngularVelocity = Vector3.zero end end
+    end
+    wrapper = function(self)
+        if finished or type(self) ~= "table" or self.char ~= lp.Character then return end
+        if not started then started = true; if not begin(self) then finish(); return end end
+        local elapsed = os.clock() - startTime
+        if elapsed < DURATION then pcall(spin, self); pcall(spreadLegs, self, elapsed); return end
+        if self.state == "dead" or elapsed > DURATION + LAND_MAX then finish(); return end
+        if not snapped then snapped = true; pcall(snapUpright, self) end
+        if type(self.parts) == "table" then for _, n in ipairs({ "LowerTorso", "UpperTorso" }) do local p = self.parts[n]; if p then uprightPart(p) end end end
+        if not self.airborne and elapsed > DURATION + 0.15 then finish() end
+    end
+    moveHandler = wrapper; moveFinisher = finish
+    task.delay(DURATION + LAND_MAX + 1, finish)
+    return true
+end
+
+local function leanUpright(self, yaw, pitch)
+    local torso = self.parts and self.parts.LowerTorso
+    if not torso or not self.upright then return end
+    local axis, angle = ((CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)) * torso.CFrame.Rotation:Inverse()):ToAxisAngle()
+    if angle > math.pi then angle -= 2 * math.pi end
+    local gain, limit = Config and Config.UprightGain or 20, Config and Config.UprightMaxAngularVelocity or 20
+    self.upright.AngularVelocity = axis * math.clamp(angle * gain, -limit, limit)
+end
+
+local function runHeadbutt()
+    if moveActive or not Controller or not stepHook then return false end
+    moveActive = true; physicsSuspend = true; applyConfig()
+    local WIND_TIME, STRIKE_TIME, HOLD_TIME, RECOVER_TIME = 0.18, 0.12, 0.1, 0.25
+    local WIND_LEAN, STRIKE_LEAN, NECK_WIND, NECK_STRIKE, HEAD_SPEED, LUNGE, TORQUE_MULT = 0.45, 0.7, 0.5, 0.8, 42, 9, 3
+    local t1, t2, t3, total = WIND_TIME, WIND_TIME + STRIKE_TIME, WIND_TIME + STRIKE_TIME + HOLD_TIME, WIND_TIME + STRIKE_TIME + HOLD_TIME + RECOVER_TIME
+    local peakSpeed = (WIND_LEAN + STRIKE_LEAN) / STRIKE_TIME * 1.5
+    local started, finished, lunged, startTime, baseYaw = false, false, false, 0, 0
+    local savedKeys, limitSaved = {}, {}
+    local wrapper
+    local function finish()
+        if finished then return end; finished = true
+        if Config then for k, v in pairs(savedKeys) do Config[k] = v end end; table.clear(savedKeys)
+        for s, d in pairs(limitSaved) do if s.Parent then pcall(function() s.UpperAngle = d[1]; s.LimitsEnabled = d[2] end) end end; table.clear(limitSaved)
+        if moveHandler == wrapper then moveHandler = nil end
+        if moveFinisher == finish then moveFinisher = nil end
+        moveActive = false; physicsSuspend = false; applyConfig()
+    end
+    local function raise(k, f, fl) if not Config or type(Config[k]) ~= "number" then return end; savedKeys[k] = Config[k]; Config[k] = math.max(Config[k] * f, fl) end
+    local function begin(self)
+        if self.state ~= "standing" or self.fallen or self.airborne or (self.hanging or 0) > 0 then return false end
+        local cost = Config and type(Config.KickCost) == "number" and Config.KickCost or 0
+        if (tonumber(self.stamina) or 0) < cost then return false end
+        if type(self._spend) == "function" then pcall(self._spend, self, cost) end
+        baseYaw = tonumber(self.input and self.input.yaw) or 0; startTime = os.clock()
+        raise("UprightGain", 4, 60); raise("UprightMaxAngularVelocity", 6, peakSpeed * 1.5); raise("UprightTorque", 4, 0)
+        raise("FallAngle", 1, 85); raise("FallAngleDown", 1, 85)
+        if type(self.parts) == "table" then
+            for _, pair in ipairs({ { "Head", "Neck" }, { "UpperTorso", "Waist" } }) do
+                local part = self.parts[pair[1]]
+                local s = part and part:FindFirstChild(pair[2] .. "BallSocket")
+                if s and s:IsA("BallSocketConstraint") then limitSaved[s] = { s.UpperAngle, s.LimitsEnabled }; s.LimitsEnabled = true; s.UpperAngle = 175 end
+            end
+        end
+        return true
+    end
+    local function phase(elapsed)
+        if elapsed < t1 then local p = smooth(elapsed / t1); return WIND_LEAN * p, NECK_WIND * p, false
+        elseif elapsed < t2 then local p = smooth((elapsed - t1) / STRIKE_TIME); return lerp(WIND_LEAN, -STRIKE_LEAN, p), lerp(NECK_WIND, -NECK_STRIKE, p), true
+        elseif elapsed < t3 then return -STRIKE_LEAN, -NECK_STRIKE, elapsed < t2 + HOLD_TIME * 0.5 end
+        local p = smooth((elapsed - t3) / RECOVER_TIME); return lerp(-STRIKE_LEAN, 0, p), lerp(-NECK_STRIKE, 0, p), false
+    end
+    wrapper = function(self)
+        if finished or type(self) ~= "table" or self.char ~= lp.Character or type(self.input) ~= "table" then return end
+        if not started then started = true; if not begin(self) then finish(); return end end
+        local elapsed = os.clock() - startTime
+        if elapsed >= total or self.state == "dead" then finish(); return end
+        local forward = CFrame.Angles(0, baseYaw, 0).LookVector
+        self.input.yaw = baseYaw; self.input.move = Vector3.zero; self.input.jump = false; self.input.kick = false
+        local lean, neckPitch, striking = phase(elapsed)
+        leanUpright(self, baseYaw, lean)
+        if self.chest then self.chest.MaxAxesForce = Vector3.zero end
+        if type(self.drives) == "table" then
+            local waist, neck = self.drives.Waist, self.drives.Neck
+            if waist and waist.att and waist.ao then waist.att.CFrame = waist.base * CFrame.Angles(lean * 0.6, 0, 0); waist.ao.MaxTorque = waist.torque * TORQUE_MULT end
+            if neck and neck.att and neck.ao then neck.att.CFrame = neck.base * CFrame.Angles(neckPitch, 0, 0); neck.ao.MaxTorque = neck.torque * TORQUE_MULT end
+        end
+        if elapsed >= t1 and not lunged and type(self.bodyParts) == "table" then
+            lunged = true; for _, p in ipairs(self.bodyParts) do p.AssemblyLinearVelocity += forward * LUNGE end
+        end
+        if striking and type(self.parts) == "table" and self.parts.Head then
+            local push = forward * HEAD_SPEED; self.parts.Head.AssemblyLinearVelocity = push
+            if type(self.lastVel) == "table" then self.lastVel.Head = push end
+        end
+    end
+    moveHandler = wrapper; moveFinisher = finish
+    task.delay(total + 1, finish)
+    return true
+end
+
+local hitRemote = remotesFolder and remotesFolder:FindFirstChild("Hit")
+local slamRemote = remotesFolder and remotesFolder:FindFirstChild("SlamHit")
+local antiFallReady = false
+if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+    local orig
+    local wrap = type(newcclosure) == "function" and newcclosure or function(f) return f end
+    antiFallReady = pcall(function()
+        orig = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+            if getnamecallmethod() == "FireServer" then
+                if hitRemote and rawequal(self, hitRemote) then
+                    local part, target, velocity = ...
+                    if typeof(velocity) == "Vector3" then
+                        local scale = (saferActive or armHitting) and 1 or (tonumber(S.hitStrength) or 1)
+                        if math.abs(scale - 1) > 0.001 then return orig(self, part, target, velocity * scale) end
+                    end
+                elseif slamRemote and rawequal(self, slamRemote) then
+                    local part, impulse, position = ...
+                    local scale = saferActive and 1 or (tonumber(S.slamStrength) or 1)
+                    if type(impulse) == "number" and math.abs(scale - 1) > 0.001 then return orig(self, part, impulse * scale, position) end
+                elseif bodyHit and rawequal(self, bodyHit) and (S.antiFall or S.unbreakBody) then
+                    return
+                end
+            end
+            return orig(self, ...)
+        end))
+    end)
+end
+
+local Shield = (function()
+    local RING_SEGMENTS = 44
+    local shieldFolder, shieldSegs, shieldCooldowns = nil, {}, {}
+    local sweep = { Active = false, StartTime = 0, SweepDuration = 0.16, LockDuration = 0.22, TargetChar = nil, OutDir = Vector3.new(0, 0, -1), TouchFired = false, AnchorCF = nil, OrigAnchored = false, Joints = {}, Parts = {} }
+    local ARM_JOINT_SET = { ["Right Shoulder"] = true, ["Left Shoulder"] = true, ["RightShoulder"] = true, ["LeftShoulder"] = true, ["RightElbow"] = true, ["LeftElbow"] = true, ["RightWrist"] = true, ["LeftWrist"] = true }
+    local SWEEP_ARM_PARTS = { "RightHand", "LeftHand", "RightLowerArm", "LeftLowerArm", "RightUpperArm", "LeftUpperArm", "Right Arm", "Left Arm" }
+    local function zeroAllParts(char)
+        if not char then return end
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("BasePart") then pcall(function() d.AssemblyLinearVelocity = Vector3.zero; d.AssemblyAngularVelocity = Vector3.zero end) end
+        end
+    end
+    local function destroyShieldRing()
+        if shieldFolder then pcall(function() shieldFolder:Destroy() end); shieldFolder = nil end
+        table.clear(shieldSegs)
+    end
+    local function ensureShieldRing()
+        if shieldFolder and shieldFolder.Parent then return end
+        destroyShieldRing()
+        local folder = Instance.new("Folder"); folder.Name = "HalfPunchShieldRing"; folder.Parent = workspace; shieldFolder = folder
+        for i = 1, RING_SEGMENTS do
+            local seg = Instance.new("Part")
+            seg.Name = "RingSeg_" .. tostring(i); seg.Anchored = true; seg.CanCollide = false; seg.CanQuery = false; seg.CanTouch = false; seg.CastShadow = false
+            seg.Material = Enum.Material.Neon; seg.Color = C.accent; seg.Transparency = 0.22; seg.Size = Vector3.new(1, 0.14, 0.18); seg.Parent = folder
+            shieldSegs[i] = seg
+        end
+    end
+    local function updateShieldRing(char, hum, root)
+        if not S.shield or not char or not root then destroyShieldRing(); return end
+        ensureShieldRing()
+        local radius = math.clamp(tonumber(S.shieldRadius) or 14, 6, 30)
+        local footDrop = (hum and hum.HipHeight and hum.HipHeight > 0) and (hum.HipHeight + (root.Size.Y * 0.5) - 0.1) or 2.85
+        local center = Vector3.new(root.Position.X, (root.Position.Y - footDrop) + 1.0, root.Position.Z)
+        local stepAngle = (math.pi * 2) / RING_SEGMENTS
+        local segLength = (2 * radius * math.sin(stepAngle * 0.5)) + 0.08
+        for i = 1, RING_SEGMENTS do
+            local seg = shieldSegs[i]
+            if seg and seg.Parent then
+                local a, na = (i - 0.5) * stepAngle, (i + 0.5) * stepAngle
+                local p1 = center + Vector3.new(math.cos(a) * radius, 0, math.sin(a) * radius)
+                local p2 = center + Vector3.new(math.cos(na) * radius, 0, math.sin(na) * radius)
+                pcall(function() seg.Color = C.accent; seg.Size = Vector3.new(segLength, 0.14, 0.18); seg.CFrame = CFrame.lookAt((p1 + p2) * 0.5, p2) * CFrame.Angles(0, math.pi * 0.5, 0) end)
+            end
+        end
+    end
+    local function finishSweep(myChar)
+        if not sweep.Active then return end
+        local char = myChar or lp.Character
+        for _, j in ipairs(sweep.Joints) do if j and j.Parent then pcall(function() j.Enabled = true end) end end
+        for _, info in ipairs(sweep.Parts) do if info.Part and info.Part.Parent then pcall(function() info.Part.CanCollide = info.OrigCollide; info.Part.AssemblyLinearVelocity = Vector3.zero; info.Part.AssemblyAngularVelocity = Vector3.zero end) end end
+        if char then
+            zeroAllParts(char)
+            local root = char:FindFirstChild("HumanoidRootPart")
+            if root then pcall(function() if sweep.AnchorCF then root.CFrame = sweep.AnchorCF end; root.Anchored = sweep.OrigAnchored end) end
+        end
+        table.clear(sweep.Joints); table.clear(sweep.Parts)
+        sweep.Active = false; sweep.TargetChar = nil; sweep.TouchFired = false; sweep.AnchorCF = nil
+    end
+    local function startSweep(myChar, myRoot, targetChar, outDir)
+        if not myChar or not myRoot or not targetChar then return end
+        if sweep.Active then finishSweep(myChar) end
+        sweep.Active = true; sweep.StartTime = os.clock(); sweep.TargetChar = targetChar; sweep.OutDir = outDir; sweep.TouchFired = false
+        sweep.AnchorCF = myRoot.CFrame; sweep.OrigAnchored = myRoot.Anchored; zeroAllParts(myChar); myRoot.Anchored = true
+        for _, d in ipairs(myChar:GetDescendants()) do if d:IsA("Motor6D") and ARM_JOINT_SET[d.Name] then table.insert(sweep.Joints, d); pcall(function() d.Enabled = false end) end end
+        for _, pName in ipairs(SWEEP_ARM_PARTS) do
+            local limb = myChar:FindFirstChild(pName)
+            if limb and limb:IsA("BasePart") then table.insert(sweep.Parts, { Part = limb, OrigCollide = limb.CanCollide }); pcall(function() limb.CanCollide = true; limb.Massless = false end) end
+        end
+    end
+    local function stepSweep(myChar, myRoot)
+        if not sweep.Active then return end
+        local elapsed, targetChar = os.clock() - sweep.StartTime, sweep.TargetChar
+        if elapsed >= sweep.LockDuration or not myChar or not myRoot then finishSweep(myChar); return end
+        if sweep.AnchorCF then pcall(function() myRoot.Anchored = true; myRoot.CFrame = sweep.AnchorCF; myRoot.AssemblyLinearVelocity = Vector3.zero; myRoot.AssemblyAngularVelocity = Vector3.zero end) end
+        if elapsed >= sweep.SweepDuration or not targetChar or not targetChar.Parent then
+            for _, j in ipairs(sweep.Joints) do if j and j.Parent then pcall(function() j.Enabled = true end) end end
+            for _, info in ipairs(sweep.Parts) do if info.Part and info.Part.Parent then pcall(function() info.Part.CanCollide = info.OrigCollide; info.Part.AssemblyLinearVelocity = Vector3.zero; info.Part.AssemblyAngularVelocity = Vector3.zero end) end end
+            zeroAllParts(myChar); return
+        end
+        local tTorso = targetChar:FindFirstChild("LowerTorso") or targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("Torso")
+        if not tTorso or not tTorso:IsA("BasePart") then return end
+        local t = math.clamp(elapsed / sweep.SweepDuration, 0, 1)
+        local outDir = sweep.OutDir
+        local sideDir = Vector3.new(-outDir.Z, 0, outDir.X)
+        local shovelVel = outDir * math.max(88, (tonumber(S.shieldRadius) or 14) * 4.8) + Vector3.new(0, 68, 0)
+        local tumbleVel = sideDir * 32 + Vector3.new(0, 18, 0)
+        local origin = tTorso.Position + outDir * (-1.2 + 3.4 * t) + Vector3.new(0, -1.6 + 4.4 * t * t, 0)
+        local pitch = math.rad(-50 + 140 * t)
+        local leftCF = CFrame.lookAt(origin - sideDir * 1.1, origin - sideDir * 1.1 + outDir) * CFrame.Angles(pitch, 0, 0)
+        local rightCF = CFrame.lookAt(origin + sideDir * 1.1, origin + sideDir * 1.1 + outDir) * CFrame.Angles(pitch, 0, 0)
+        for _, info in ipairs(sweep.Parts) do
+            local limb = info.Part
+            if limb and limb.Parent then pcall(function() limb.CanCollide = true; limb.CFrame = string.find(limb.Name, "Left") and leftCF or rightCF; limb.AssemblyLinearVelocity = shovelVel; limb.AssemblyAngularVelocity = tumbleVel end) end
+        end
+        if not sweep.TouchFired and t >= 0.35 and type(firetouchinterest) == "function" then
+            sweep.TouchFired = true
+            local rH, lH = myChar:FindFirstChild("RightHand") or myChar:FindFirstChild("Right Arm"), myChar:FindFirstChild("LeftHand") or myChar:FindFirstChild("Left Arm")
+            pcall(function()
+                if rH and rH:IsA("BasePart") then rH.AssemblyLinearVelocity = shovelVel; firetouchinterest(rH, tTorso, 0); firetouchinterest(rH, tTorso, 1) end
+                if lH and lH:IsA("BasePart") then lH.AssemblyLinearVelocity = shovelVel; firetouchinterest(lH, tTorso, 0); firetouchinterest(lH, tTorso, 1) end
+            end)
+        end
+    end
+    local function shieldStep(now)
+        local ch = lp.Character
+        local root = ch and ch:FindFirstChild("HumanoidRootPart")
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if not S.shield or not ch or not root then if sweep.Active then finishSweep(ch) end; destroyShieldRing(); return end
+        updateShieldRing(ch, hum, root)
+        if sweep.Active then stepSweep(ch, root) end
+        if sweep.Active then return end
+        local radius = math.clamp(tonumber(S.shieldRadius) or 14, 6, 30)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= lp and plr.Character then
+                local last = shieldCooldowns[plr]
+                if not last or now - last >= 0.75 then
+                    local tChar = plr.Character
+                    local tRoot, tHum = tChar:FindFirstChild("HumanoidRootPart"), tChar:FindFirstChildOfClass("Humanoid")
+                    if tRoot and tHum and tHum.Health > 0 and tChar:GetAttribute("Unconscious") ~= true then
+                        local flat = Vector3.new(tRoot.Position.X - root.Position.X, 0, tRoot.Position.Z - root.Position.Z)
+                        if flat.Magnitude <= radius and math.abs(tRoot.Position.Y - root.Position.Y) <= 12 then
+                            shieldCooldowns[plr] = now
+                            local lk = root.CFrame.LookVector; local fb = Vector3.new(lk.X, 0, lk.Z)
+                            startSweep(ch, root, tChar, flat.Magnitude > 0.05 and flat.Unit or (fb.Magnitude > 0.01 and fb.Unit or Vector3.new(0, 0, -1)))
+                            stepSweep(ch, root); break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return { step = shieldStep, destroy = destroyShieldRing, finish = finishSweep, zeroAllParts = zeroAllParts }
+end)()
+
+local Target = (function()
+    local zeroAllParts, freeHands = Shield.zeroAllParts, GrabAux.freeHands
+    local targetSelected, targetEpoch, grabCounter = {}, 0, 100
+    local grabRemote = remotesFolder and remotesFolder:FindFirstChild("Grab")
+    local GRAB_TRIES, GRAB_CHECK, HOLD_GRACE, BRING_HEIGHT, BRING_RISE, BRING_SPEED, BRING_LOWER, FREEZE_HEIGHT = 5, 1.5, 1, 80, 25, 30, 15, 40
+    local function aliveChar(char)
+        if not char or not char.Parent then return false end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        return hum ~= nil and hum.Health > 0 and char:GetAttribute("Unconscious") ~= true and char:FindFirstChild("UpperTorso") ~= nil
+    end
+    local function targetValid(plr, char) return plr ~= nil and plr.Parent == Players and char ~= nil and plr.Character == char and aliveChar(char) end
+    local function isHeld(target)
+        local c = getCtrl()
+        if type(c) == "table" and type(c.grab) == "table" and c.char == lp.Character then
+            for _, side in ipairs({ "Left", "Right" }) do
+                local info = c.grab[side]
+                if type(info) == "table" then
+                    for _, v in pairs(info) do if typeof(v) == "Instance" and (v == target or v:IsDescendantOf(target)) then return true end end
+                end
+            end
+        end
+        local ch, torso = lp.Character, target and target:FindFirstChild("UpperTorso")
+        if ch and torso then
+            for _, n in ipairs({ "LeftHand", "RightHand" }) do
+                local h = ch:FindFirstChild(n)
+                if h and (h.Position - torso.Position).Magnitude < 12 then
+                    for _, child in ipairs(h:GetChildren()) do if child:FindFirstChild("Lift") then return true end end
+                end
+            end
+        end
+        return false
+    end
+    local function gatherTargets()
+        local list = {}
+        for plr in pairs(targetSelected) do if plr.Parent == Players and plr ~= lp then table.insert(list, plr) end end
+        table.sort(list, function(a, b) return a.DisplayName:lower() < b.DisplayName:lower() end)
+        return list
+    end
+    local function releaseGrabRemote()
+        grabRemote = grabRemote or (remotesFolder and remotesFolder:FindFirstChild("Grab"))
+        if grabRemote then pcall(function() grabRemote:FireServer("Left", nil); grabRemote:FireServer("Right", nil) end) end
+    end
+    local function grabSide(side, hand, torso)
+        grabRemote = grabRemote or (remotesFolder and remotesFolder:FindFirstChild("Grab"))
+        if grabRemote then grabCounter += 1; grabRemote:FireServer(side, hand, torso, torso.Position, grabCounter) end
+    end
+    local function grabLatch(token, plr)
+        for _ = 1, GRAB_TRIES do
+            if token ~= targetEpoch then return nil end
+            while token == targetEpoch and not aliveChar(lp.Character) do task.wait(0.2) end
+            if token ~= targetEpoch then return nil end
+            local char, target = lp.Character, plr.Character
+            if not targetValid(plr, target) or not grabRemote then return nil end
+            local torso = target:FindFirstChild("UpperTorso"); if not torso then return nil end
+            if isHeld(target) then return char, target end
+            char:PivotTo(torso.CFrame * CFrame.new(0, 0, 1.5)); task.wait(0.15)
+            if token ~= targetEpoch or not targetValid(plr, target) then return nil end
+            local l, r = char:FindFirstChild("LeftHand"), char:FindFirstChild("RightHand")
+            if l and r then
+                grabSide("Left", l, torso); grabSide("Right", r, torso)
+                local t0 = os.clock()
+                while token == targetEpoch and os.clock() - t0 < GRAB_CHECK do
+                    if isHeld(target) then
+                        task.wait(0.2)
+                        if token ~= targetEpoch then return nil end
+                        if isHeld(target) and targetValid(plr, target) then return char, target end
+                        break
+                    end
+                    task.wait(0.05)
+                end
+            end
+            if token ~= targetEpoch then return nil end
+            releaseGrabRemote(); task.wait(0.1)
+        end
+        return nil
+    end
+    local function auraHitSpeed()
+        local minS, maxS = math.max(tonumber(Config and Config.MinHitSpeed) or 5, 6), tonumber(Config and Config.MaxHitSpeed) or 90
+        return math.clamp(maxS - 8, minS, maxS)
+    end
+    local function killTarget(token, plr, limit)
+        local started = os.clock()
+        while token == targetEpoch and os.clock() - started < limit do
+            local target = plr.Character
+            if not targetValid(plr, target) then break end
+            local char, ctrl, torso = lp.Character, getCtrl(), target:FindFirstChild("UpperTorso")
+            if char and torso and type(ctrl) == "table" and type(ctrl.opts) == "table" and type(ctrl.opts.onHit) == "function" and type(ctrl.parts) == "table" then
+                local pos = (torso.CFrame * CFrame.new(0, 0, 2.5)).Position
+                pcall(function() char:PivotTo(CFrame.lookAt(pos, Vector3.new(torso.Position.X, pos.Y, torso.Position.Z))) end)
+                zeroAllParts(char)
+                local hands = freeHands(ctrl)
+                if #hands > 0 then
+                    local striker = hands[1]
+                    local hitPart = target:FindFirstChild("Head") or torso
+                    local dir = (hitPart.Position - striker.Position); dir = dir.Magnitude > 0.01 and dir.Unit or Vector3.new(0, 0, -1)
+                    pcall(ctrl.opts.onHit, { part = striker, target = hitPart, character = target, velocity = dir * auraHitSpeed() })
+                end
+            end
+            RunService.Heartbeat:Wait()
+        end
+    end
+    local function bringTarget(token, plr)
+        local localChar = lp.Character; if not localChar then return end
+        local origin, delivered = localChar:GetPivot(), false
+        while token == targetEpoch and not delivered do
+            local target = plr.Character; if not targetValid(plr, target) then break end
+            local char, held = grabLatch(token, plr)
+            if not char then if token ~= targetEpoch then return end; releaseGrabRemote(); task.wait(0.2)
+            else
+                local sCF = char:GetPivot(); local sPos, rot = sCF.Position, sCF.Rotation
+                local topY = math.max(sPos.Y, origin.Position.Y) + BRING_HEIGHT
+                local hS, hE = Vector3.new(sPos.X, topY, sPos.Z), Vector3.new(origin.Position.X, topY, origin.Position.Z)
+                local lost = nil
+                local function active()
+                    if isHeld(held) then lost = nil; return true end
+                    lost = lost or os.clock(); return token == targetEpoch and aliveChar(char) and targetValid(plr, held) and (os.clock() - lost < HOLD_GRACE)
+                end
+                local function travel(a, b, sp)
+                    local dur, t0 = math.max((b - a).Magnitude / sp, 0.05), os.clock()
+                    while active() do local al = (os.clock() - t0) / dur; if al >= 1 then break end; char:PivotTo(CFrame.new(a:Lerp(b, smooth(al))) * rot); zeroAllParts(char); RunService.Heartbeat:Wait() end
+                    return active()
+                end
+                if travel(sPos, hS, BRING_RISE) and travel(hS, hE, BRING_SPEED) and travel(hE, origin.Position, BRING_LOWER) then
+                    char:PivotTo(origin); zeroAllParts(char); delivered = true; task.wait(0.5)
+                end
+                if token == targetEpoch then releaseGrabRemote(); if not delivered then task.wait(0.1) end end
+            end
+        end
+        if token == targetEpoch then releaseGrabRemote() end
+    end
+    local function freezeTarget(token, plr)
+        while token == targetEpoch and S.freezeTarget and plr.Parent == Players do
+            if not targetSelected[plr] then return end
+            local target = plr.Character
+            if not targetValid(plr, target) then task.wait(0.3)
+            else
+                local char, held = grabLatch(token, plr)
+                if not char then if token ~= targetEpoch then return end; releaseGrabRemote(); task.wait(0.2)
+                else
+                    local sCF = char:GetPivot(); local sPos, rot = sCF.Position, sCF.Rotation
+                    local topPos = sPos + Vector3.new(0, FREEZE_HEIGHT, 0); local lost = nil
+                    local function active()
+                        if not (token == targetEpoch and S.freezeTarget and targetSelected[plr] and aliveChar(char) and targetValid(plr, held)) then return false end
+                        if isHeld(held) then lost = nil; return true end
+                        lost = lost or os.clock(); return os.clock() - lost < HOLD_GRACE
+                    end
+                    local dur, t0 = FREEZE_HEIGHT / BRING_RISE, os.clock()
+                    while active() do local al = (os.clock() - t0) / dur; if al >= 1 then break end; char:PivotTo(CFrame.new(sPos:Lerp(topPos, smooth(al))) * rot); zeroAllParts(char); RunService.Heartbeat:Wait() end
+                    while active() do char:PivotTo(CFrame.new(topPos) * rot); zeroAllParts(char); RunService.Heartbeat:Wait() end
+                    if token == targetEpoch then releaseGrabRemote(); task.wait(0.1) end
+                end
+            end
+        end
+        if token == targetEpoch then releaseGrabRemote() end
+    end
+    local function stopTargetJobs() targetEpoch += 1; releaseGrabRemote() end
+    return {
+        selected = targetSelected,
+        stopJobs = stopTargetJobs,
+        startLoopKill = function()
+            stopTargetJobs(); local t = targetEpoch
+            task.spawn(function()
+                while t == targetEpoch and S.loopKill do
+                    local ts = gatherTargets()
+                    if #ts == 0 then task.wait(0.25) else for _, p in ipairs(ts) do if t ~= targetEpoch or not S.loopKill then break end; killTarget(t, p, 12) end; task.wait(0.05) end
+                end
+            end)
+        end,
+        startFreeze = function()
+            stopTargetJobs(); local t = targetEpoch
+            task.spawn(function()
+                while t == targetEpoch and S.freezeTarget do
+                    local ts = gatherTargets()
+                    if #ts == 0 then task.wait(0.25) else freezeTarget(t, ts[1]); task.wait(0.1) end
+                end
+            end)
+        end,
+        startKillOnce = function()
+            local ts = gatherTargets(); if #ts == 0 then return false end
+            stopTargetJobs(); local t = targetEpoch
+            task.spawn(function() for _, p in ipairs(ts) do if t ~= targetEpoch then break end; killTarget(t, p, 15) end end)
+            return true
+        end,
+        startBring = function()
+            local ts = gatherTargets(); if #ts == 0 then return false end
+            stopTargetJobs(); local t = targetEpoch
+            task.spawn(function() for _, p in ipairs(ts) do if t ~= targetEpoch then break end; bringTarget(t, p) end end)
+            return true
+        end,
+    }
+end)()
+
+local Weapon = (function()
+    local zeroAllParts = Shield.zeroAllParts
+    local WEAPON_TAG, PULL_WAIT, PULL_CONFIRM, PULL_GLUE, PULL_OFFSET = "HP_Weapon", 0.3, 1.2, 0.45, Vector3.new(0, 3, 0)
+    local lib, pulling, flight, lastGrab, lastThrownAt, hitCooldown, hitRem = nil, false, {}, {}, nil, {}, nil
+    local function weaponLib()
+        if lib then return lib end
+        local mod = hpFolder and hpFolder:FindFirstChild("Weapons")
+        if mod then local ok, res = pcall(require, mod); if ok and type(res) == "table" then lib = res end end
+        return lib
+    end
+    local function weaponHeld(model)
+        local l = weaponLib()
+        if l and type(l.isHeld) == "function" then local ok, res = pcall(l.isHeld, model); if ok then return res == true end end
+        return model and model.PrimaryPart ~= nil and model.PrimaryPart:FindFirstChild("HP_GripPoint") ~= nil
+    end
+    local function weaponName(model)
+        local l = weaponLib()
+        local name = l and type(l.Names) == "table" and l.Names[model:GetAttribute("HP_Weapon")]
+        return (type(name) == "string" and name ~= "") and name or string.upper(tostring(model.Name))
+    end
+    local function weaponList()
+        local ch = lp.Character; local root = ch and ch:FindFirstChild("HumanoidRootPart"); local origin = root and root.Position
+        local list = {}
+        for _, model in ipairs(CollectionService:GetTagged(WEAPON_TAG)) do
+            if model:IsA("Model") and model.PrimaryPart and model:IsDescendantOf(workspace) and not weaponHeld(model) then
+                local dist = origin and (model.PrimaryPart.Position - origin).Magnitude or 0
+                table.insert(list, { model = model, name = weaponName(model), category = tostring(model:GetAttribute("Categorie") or ""), dist = dist, bucket = math.floor(dist + 0.5), seq = #list + 1 })
+            end
+        end
+        table.sort(list, function(a, b)
+            if a.bucket ~= b.bucket then return a.bucket < b.bucket end
+            if a.name ~= b.name then return a.name < b.name end
+            return a.seq < b.seq
+        end)
+        return list
+    end
+    local function releaseHand(api, ctrl, side)
+        if type(ctrl.grab) ~= "table" or not ctrl.grab[side] then return false end
+        pcall(function() api.event:Fire(side) end)
+        local t0 = os.clock(); while ctrl.grab[side] and os.clock() - t0 < 0.4 do task.wait(0.03) end
+        return true
+    end
+    local function pullNow(model, side)
+        local api, ch, ctrl = getPickup(), lp.Character, getCtrl()
+        if not api or not ch or not ctrl or ctrl.char ~= ch then return false, "Not ready" end
+        if type(ctrl.grab) ~= "table" or not model:IsDescendantOf(workspace) or not model.PrimaryPart then return false, "Weapon gone" end
+        local hum = ch:FindFirstChildOfClass("Humanoid"); if not hum or hum.Health <= 0 then return false, "Dead" end
+        if weaponHeld(model) then return false, "Already held" end
+        if (tonumber(model:GetAttribute("HP_WeaponHands")) or 1) >= 2 then side = "Right" end
+        releaseHand(api, ctrl, side)
+        local origin, confirmed, pp = ch:GetPivot(), false, nil
+        for _ = 1, 2 do
+            if lp.Character ~= ch then return false, "Respawned" end
+            if not model:IsDescendantOf(workspace) or not model.PrimaryPart or weaponHeld(model) then break end
+            pp = model.PrimaryPart; pcall(function() ch:PivotTo(CFrame.new(pp.Position + PULL_OFFSET) * origin.Rotation) end)
+            zeroAllParts(ch); task.wait(PULL_WAIT)
+            local torso = ch:FindFirstChild("UpperTorso")
+            if torso and (pp.Position - torso.Position).Magnitude < 6 then
+                api.pickup(model, side)
+                local t0 = os.clock()
+                while os.clock() - t0 < PULL_CONFIRM do task.wait(0.04); local g = ctrl.grab[side]; if g and g.confirmed then confirmed = true; break end end
+            end
+            if confirmed then break end
+        end
+        if not confirmed then zeroAllParts(ch); return false, "No grip" end
+        local g = ctrl.grab[side]; local part, hand = g and g.part or pp, ch:FindFirstChild(side .. "Hand")
+        if not hand or not part then zeroAllParts(ch); return false, "Lost grip" end
+        local rel = hand.CFrame:ToObjectSpace(part.CFrame); zeroAllParts(ch)
+        local untilAt = os.clock() + PULL_GLUE
+        while os.clock() < untilAt do
+            RunService.Heartbeat:Wait()
+            if lp.Character ~= ch or not part.Parent then break end
+            local h = ch:FindFirstChild(side .. "Hand")
+            if h and part.Parent then part.CFrame = h.CFrame * rel; zeroAllParts(model) end
+        end
+        local done = ctrl.grab[side]
+        return (done and done.confirmed) and true or false, (done and done.confirmed) and weaponName(model) or "Lost grip"
+    end
+    local function pull(model, side, done)
+        if pulling then return false end; pulling = true
+        task.spawn(function()
+            local ok, res, msg = pcall(pullNow, model, side); pulling = false
+            if done then pcall(done, ok and res == true, (ok and res == true) and tostring(msg or "") or (ok and tostring(msg or "No grip") or "Failed")) end
+        end)
+        return true
+    end
+    local function step(now)
+        local api, ctrl = getPickup(), getCtrl()
+        if not api or not ctrl or type(ctrl.grab) ~= "table" then return end
+        local thrownAt = api.thrownAt
+        if lastThrownAt == nil then lastThrownAt = thrownAt elseif thrownAt ~= lastThrownAt then lastThrownAt = thrownAt end
+    end
+    local function releaseAll()
+        local api, ctrl = getPickup(), getCtrl()
+        if not api or not ctrl or type(ctrl.grab) ~= "table" then return false end
+        local freed = false
+        for _, side in ipairs({ "Left", "Right" }) do if ctrl.grab[side] then freed = releaseHand(api, ctrl, side) or freed end end
+        return freed
+    end
+    return { list = weaponList, pull = pull, releaseAll = releaseAll, step = step }
+end)()
+
+-- Custom n0lvva Cinder UI Engine (Fixed touch hit-testing, drag delta, resize handle, persistent icon, accent presets)
+local Cinder = (function()
+    local Lighting = game:GetService("Lighting")
+    local c3 = Color3.fromRGB
+
+    local PALETTE = {
+        bg = c3(14, 12, 20), panel = c3(20, 17, 29), raised = c3(32, 27, 46), hover = c3(46, 39, 66),
+        text = c3(240, 238, 250), text2 = c3(174, 166, 198), text3 = c3(118, 108, 146),
+        accent = c3(160, 80, 255), ok = c3(112, 214, 150), bad = c3(242, 88, 114), line = c3(255, 255, 255),
+    }
+
+    local ACCENT_PRESETS = {
+        purple = c3(160, 80, 255),
+        blue = c3(70, 150, 255),
+        cyan = c3(0, 220, 225),
+        green = c3(78, 214, 124),
+        gold = c3(242, 192, 72),
+        pink = c3(255, 86, 164),
+        red = c3(240, 74, 88),
+        white = c3(238, 238, 245),
+    }
+    local ACCENT_IDS = { "purple", "blue", "cyan", "green", "gold", "pink", "red", "white" }
+    local ACCENT_LABELS = {
+        purple = "Purple", blue = "Blue", cyan = "Cyan", green = "Green",
+        gold = "Gold", pink = "Pink", red = "Red", white = "White",
+    }
+
+    local THEMES = {
+        n0lvva = { label = "n0lvva Dark" },
+        midnight = {
+            label = "Midnight",
+            palette = { bg = c3(10, 12, 22), panel = c3(15, 19, 34), raised = c3(24, 30, 52), hover = c3(36, 44, 74), text = c3(232, 240, 255), text2 = c3(156, 174, 210), text3 = c3(100, 116, 152), ok = c3(96, 218, 166), bad = c3(246, 86, 108), line = c3(255, 255, 255) },
+        },
+        carbon = {
+            label = "Carbon",
+            palette = { bg = c3(18, 18, 20), panel = c3(26, 26, 29), raised = c3(38, 38, 43), hover = c3(54, 54, 60), text = c3(240, 240, 242), text2 = c3(174, 174, 180), text3 = c3(120, 120, 126), ok = c3(120, 206, 140), bad = c3(236, 92, 92), line = c3(255, 255, 255) },
+        },
+        sakura = {
+            label = "Sakura",
+            palette = { bg = c3(28, 19, 25), panel = c3(40, 28, 36), raised = c3(58, 40, 51), hover = c3(80, 56, 68), text = c3(248, 234, 242), text2 = c3(204, 176, 190), text3 = c3(150, 122, 138), ok = c3(168, 210, 152), bad = c3(238, 102, 126), line = c3(255, 255, 255) },
+        },
+        ocean = {
+            label = "Deep Ocean",
+            palette = { bg = c3(5, 16, 30), panel = c3(9, 29, 50), raised = c3(15, 45, 72), hover = c3(24, 66, 100), text = c3(220, 242, 248), text2 = c3(148, 194, 210), text3 = c3(96, 140, 162), ok = c3(88, 214, 160), bad = c3(240, 104, 96), line = c3(255, 255, 255) },
+        },
+        terminal = {
+            label = "Terminal",
+            palette = { bg = c3(4, 10, 6), panel = c3(6, 18, 10), raised = c3(10, 31, 16), hover = c3(16, 48, 25), text = c3(156, 255, 172), text2 = c3(92, 212, 122), text3 = c3(58, 140, 84), ok = c3(96, 230, 120), bad = c3(255, 120, 80), line = c3(255, 255, 255) },
+        },
+    }
+    local THEME_IDS = { "n0lvva", "midnight", "carbon", "sakura", "ocean", "terminal" }
+    local THEME_LABELS = {}
+    for id, t in pairs(THEMES) do THEME_LABELS[id] = t.label end
+
+    local function keyLbl(k) return typeof(k) == "EnumItem" and k.Name or "-" end
+    local function isPress(input) return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch end
+    local function isMove(input) return input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch end
+    local function insideGui(obj, pos)
+        if not obj or not obj.Parent or not obj.Visible then return false end
+        local ap, as = obj.AbsolutePosition, obj.AbsoluteSize
+        return pos.X >= ap.X and pos.X <= ap.X + as.X and pos.Y >= ap.Y and pos.Y <= ap.Y + as.Y
+    end
+    local function fmtNum(v)
+        if math.abs(v - math.floor(v + 0.5)) < 0.001 then return tostring(math.floor(v + 0.5)) end
+        local s = string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")
+        return s
+    end
+    local function decodeValue(base, v)
+        local kind = typeof(base)
+        if kind == "EnumItem" then
+            if type(v) ~= "string" then return nil end
+            local et, nm = v:match("^Enum%.([%w_]+)%.([%w_]+)$")
+            if not et or not nm then return nil end
+            local ok, item = pcall(function() return Enum[et][nm] end)
+            return (ok and typeof(item) == "EnumItem" and item.EnumType == base.EnumType) and item or nil
+        elseif kind == "number" and type(v) == "number" then return v
+        elseif kind == "boolean" and type(v) == "boolean" then return v
+        elseif kind == "string" and type(v) == "string" then return v end
+        return nil
+    end
+
+    local M = {}
+    function M.new(opts)
+        opts = opts or {}
+        if type(env.__cinder_cleanup) == "function" then pcall(env.__cinder_cleanup) end
+        env.__cinder_cleanup = nil
+
+        local C = table.clone(PALETTE)
+        local tints = {}
+        local function tint(obj, prop, key)
+            table.insert(tints, function() if obj and obj.Parent then obj[prop] = C[key] end end)
+            obj[prop] = C[key]
+            return obj
+        end
+
+        local title = opts.title or "n0lvva half punch"
+        local W, H = 620, 470
+        local MIN_W, MIN_H, MAX_W, MAX_H = 420, 300, 960, 720
+        local RAIL, HEAD = 112, 54
+        local configPath = opts.config or "n0lvva_hp/Config.json"
+        local configDir = configPath:match("^(.*)/[^/]+$")
+
+        local parentGui = nil
+        if type(gethui) == "function" then local ok, h = pcall(gethui); if ok and h then parentGui = h end end
+        if not parentGui then parentGui = lp:WaitForChild("PlayerGui") end
+
+        local flags, defaults, savedRaw = {}, {}, {}
+        if type(isfile) == "function" and type(readfile) == "function" then
+            local okF, ex = pcall(isfile, configPath)
+            if okF and ex then
+                local okR, raw = pcall(readfile, configPath)
+                if okR and type(raw) == "string" and raw ~= "" then
+                    local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
+                    if okD and type(data) == "table" then savedRaw = data end
+                end
+            end
+        end
+
+        local function flag(key, default)
+            if defaults[key] == nil then
+                defaults[key] = default
+                local saved = savedRaw[key]
+                local decoded = saved ~= nil and decodeValue(default, saved) or nil
+                flags[key] = decoded ~= nil and decoded or default
+            end
+            return flags[key]
+        end
+
+        local function encodeFlags()
+            local data = {}
+            for k, v in pairs(flags) do
+                if typeof(v) == "EnumItem" then data[k] = tostring(v)
+                elseif type(v) == "number" or type(v) == "boolean" or type(v) == "string" then data[k] = v end
+            end
+            local okE, enc = pcall(function() return HttpService:JSONEncode(data) end)
+            return okE and enc or nil
+        end
+        local function saveConfig()
+            if type(writefile) ~= "function" then return false end
+            local enc = encodeFlags(); if not enc then return false end
+            if configDir and type(makefolder) == "function" then pcall(makefolder, configDir) end
+            return (pcall(writefile, configPath, enc))
+        end
+        local function clearSavedConfig()
+            if type(delfile) == "function" then pcall(delfile, configPath) end
+        end
+
+        flag("menuKey", Enum.KeyCode.RightShift)
+        flag("unloadKey", Enum.KeyCode.End)
+        flag("scale", 1)
+        flag("opacity", 0.94)
+        flag("compact", true)
+        flag("corner", 6)
+        flag("keyHints", false)
+        flag("notifications", true)
+        flag("theme", "n0lvva")
+        flag("accentPreset", "purple")
+
+        local uConns, syncers, sectionsList = {}, {}, {}
+        local changeHooks, unloadHooks, resetHooks, loadHooks, interfaceHooks, searchHooks = {}, {}, {}, {}, {}, {}
+        local function uTrack(c) table.insert(uConns, c); return c end
+        local function notify() for _, fn in ipairs(changeHooks) do pcall(fn, flags) end end
+        local order = 0
+        local function nextOrd() order += 1; return order end
+
+        local function mk(class, parent, props)
+            local o = Instance.new(class)
+            for k, v in pairs(props) do o[k] = v end
+            o.Parent = parent
+            return o
+        end
+        local function round(o, r) return mk("UICorner", o, { CornerRadius = UDim.new(0, r) }) end
+        local function stroke(o, tr, key)
+            local s = mk("UIStroke", o, { Color = C[key or "line"], Transparency = tr or 0.88, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+            table.insert(tints, function() if s.Parent then s.Color = C[key or "line"] end end)
+            return s
+        end
+
+        local toastsGui, toastHolder = nil, nil
+        local function showToast(titleText, state, subtitle)
+            if not parentGui or flags.notifications ~= true then return end
+            if not toastsGui or not toastsGui.Parent then
+                toastsGui = mk("ScreenGui", parentGui, { Name = "n0lvvaToasts", DisplayOrder = 999998, IgnoreGuiInset = true, ResetOnSpawn = false })
+                toastHolder = mk("Frame", toastsGui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 56), Size = UDim2.fromOffset(230, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
+                mk("UIListLayout", toastHolder, { FillDirection = Enum.FillDirection.Vertical, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) })
+            end
+            local card = mk("CanvasGroup", toastHolder, { Size = UDim2.fromOffset(230, 40), BackgroundColor3 = C.panel, BorderSizePixel = 0, GroupTransparency = 1, LayoutOrder = nextOrd() })
+            round(card, 8)
+            mk("UIStroke", card, { Color = state and C.accent or C.bad, Transparency = 0.3, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+            local dot = mk("Frame", card, { Position = UDim2.fromOffset(10, 16), Size = UDim2.fromOffset(7, 7), BackgroundColor3 = state and C.accent or C.bad, BorderSizePixel = 0 })
+            round(dot, 4)
+            mk("TextLabel", card, { Position = UDim2.fromOffset(24, 7), Size = UDim2.new(1, -32, 0, 14), BackgroundTransparency = 1, Font = FONT, Text = titleText, TextSize = 12, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
+            mk("TextLabel", card, { Position = UDim2.fromOffset(24, 21), Size = UDim2.new(1, -32, 0, 12), BackgroundTransparency = 1, Font = FONT, Text = subtitle or (state and "On" or "Off"), TextSize = 11, TextColor3 = state and C.accent or C.text2, TextXAlignment = Enum.TextXAlignment.Left })
+            TweenService:Create(card, TweenInfo.new(0.18), { GroupTransparency = 0 }):Play()
+            task.delay(1.9, function()
+                if not card.Parent then return end
+                local out = TweenService:Create(card, TweenInfo.new(0.2), { GroupTransparency = 1 })
+                out.Completed:Connect(function() if card.Parent then card:Destroy() end end)
+                out:Play()
+            end)
+        end
+
+        local function refreshUI(animate) for _, s in ipairs(syncers) do s(animate) end end
+
+        local gui = mk("ScreenGui", parentGui, {
+            Name = "n0lvvaHalfPunch",
+            DisplayOrder = 999990,
+            IgnoreGuiInset = true,
+            ResetOnSpawn = false,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        })
+
+        local win = mk("CanvasGroup", gui, {
+            Name = "Window",
+            Size = UDim2.fromOffset(W, H),
+            Position = UDim2.fromOffset(100, 80),
+            AnchorPoint = Vector2.zero,
+            BackgroundColor3 = C.bg,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            GroupTransparency = 1,
+            Visible = false,
+        })
+        tint(win, "BackgroundColor3", "bg")
+        local winCorner = round(win, flags.corner)
+        stroke(win, 0.72, "accent")
+        local winScale = mk("UIScale", win, { Scale = flags.scale })
+        local blur = mk("BlurEffect", Lighting, { Name = "n0lvvaBlur", Size = 10, Enabled = false })
+
+        local function getViewport()
+            local cam = workspace.CurrentCamera
+            return cam and cam.ViewportSize or Vector2.new(1280, 720)
+        end
+
+        local function clampWinPos()
+            local vp = getViewport()
+            local sc = winScale.Scale
+            local effW = W * sc
+            local effH = H * sc
+            local x = math.clamp(win.Position.X.Offset, 0, math.max(0, vp.X - effW))
+            local y = math.clamp(win.Position.Y.Offset, 0, math.max(0, vp.Y - effH))
+            win.Position = UDim2.fromOffset(x, y)
+        end
+
+        -- Center initially
+        do
+            local vp = getViewport()
+            win.Position = UDim2.fromOffset(math.max(0, (vp.X - W) * 0.5), math.max(0, (vp.Y - H) * 0.5))
+        end
+
+        -- Accent top bar
+        tint(mk("Frame", win, {
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.new(1, 0, 0, 2),
+            BackgroundColor3 = C.accent,
+            BorderSizePixel = 0,
+            ZIndex = 5,
+        }), "BackgroundColor3", "accent")
+
+        -- Header (draggable)
+        local header = mk("Frame", win, {
+            Name = "Header",
+            Position = UDim2.fromOffset(0, 2),
+            Size = UDim2.new(1, 0, 0, HEAD - 2),
+            BackgroundColor3 = C.panel,
+            BorderSizePixel = 0,
+            Active = true,
+            ZIndex = 2,
+        })
+        tint(header, "BackgroundColor3", "panel")
+
+        -- Brand badge 'n'
+        local badge = mk("Frame", header, {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 12, 0.5, 0),
+            Size = UDim2.fromOffset(26, 26),
+            BackgroundColor3 = C.accent,
+            BorderSizePixel = 0,
+            ZIndex = 3,
+        })
+        tint(badge, "BackgroundColor3", "accent")
+        round(badge, 6)
+        mk("TextLabel", badge, {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            Font = FONT_B,
+            Text = "n",
+            TextSize = 18,
+            TextColor3 = Color3.new(1, 1, 1),
+            ZIndex = 4,
+        })
+
+        tint(mk("TextLabel", header, {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 46, 0.5, 0),
+            Size = UDim2.fromOffset(220, 28),
+            BackgroundTransparency = 1,
+            Font = FONT_B,
+            Text = title,
+            TextSize = 22,
+            TextColor3 = C.text,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 3,
+        }), "TextColor3", "text")
+
+        local searchBox = mk("TextBox", header, {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -48, 0.5, 0),
+            Size = UDim2.fromOffset(156, 26),
+            BackgroundColor3 = C.raised,
+            BorderSizePixel = 0,
+            Font = FONT_M,
+            Text = "",
+            PlaceholderText = "Search...",
+            PlaceholderColor3 = C.text3,
+            TextColor3 = C.text,
+            TextSize = 14,
+            ClearTextOnFocus = false,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 3,
+        })
+        round(searchBox, 5)
+        stroke(searchBox, 0.85)
+        tint(searchBox, "BackgroundColor3", "raised")
+        tint(searchBox, "TextColor3", "text")
+        tint(searchBox, "PlaceholderColor3", "text3")
+        mk("UIPadding", searchBox, { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 6) })
+
+        local closeBtn = mk("TextButton", header, {
+            Name = "Close",
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -12, 0.5, 0),
+            Size = UDim2.fromOffset(28, 28),
+            BackgroundColor3 = C.raised,
+            BorderSizePixel = 0,
+            Text = "X",
+            Font = FONT,
+            TextSize = 13,
+            TextColor3 = C.text2,
+            AutoButtonColor = false,
+            ZIndex = 3,
+        })
+        tint(closeBtn, "BackgroundColor3", "raised")
+        tint(closeBtn, "TextColor3", "text2")
+        round(closeBtn, 5)
+        stroke(closeBtn, 0.86)
+
+        tint(mk("Frame", win, {
+            Position = UDim2.fromOffset(0, HEAD),
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = C.line,
+            BackgroundTransparency = 0.9,
+            BorderSizePixel = 0,
+            ZIndex = 3,
+        }), "BackgroundColor3", "line")
+
+        local hintsLabel = mk("TextLabel", win, {
+            Name = "KeyHints",
+            AnchorPoint = Vector2.new(1, 1),
+            Position = UDim2.new(1, -24, 1, -6),
+            Size = UDim2.fromOffset(220, 14),
+            BackgroundTransparency = 1,
+            Font = FONT,
+            Text = "",
+            TextSize = 11,
+            TextColor3 = C.text3,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            ZIndex = 4,
+            Visible = false,
+        })
+        tint(hintsLabel, "TextColor3", "text3")
+        table.insert(syncers, function()
+            hintsLabel.Text = "[" .. keyLbl(flags.menuKey) .. "] menu   [" .. keyLbl(flags.unloadKey) .. "] unload"
+        end)
+
+        -- Bottom-right resize handle
+        local resizeHandle = mk("TextButton", win, {
+            Name = "ResizeHandle",
+            AnchorPoint = Vector2.new(1, 1),
+            Position = UDim2.new(1, -2, 1, -2),
+            Size = UDim2.fromOffset(18, 18),
+            BackgroundColor3 = C.raised,
+            BackgroundTransparency = 0.25,
+            BorderSizePixel = 0,
+            Text = "◢",
+            Font = FONT,
+            TextSize = 11,
+            TextColor3 = C.accent,
+            AutoButtonColor = false,
+            ZIndex = 20,
+        })
+        tint(resizeHandle, "BackgroundColor3", "raised")
+        tint(resizeHandle, "TextColor3", "accent")
+        round(resizeHandle, 4)
+
+        local rail = mk("Frame", win, {
+            Position = UDim2.fromOffset(0, HEAD + 1),
+            Size = UDim2.new(0, RAIL, 1, -(HEAD + 1)),
+            BackgroundColor3 = C.panel,
+            BackgroundTransparency = 0.35,
+            BorderSizePixel = 0,
+        })
+        tint(rail, "BackgroundColor3", "panel")
+        tint(mk("Frame", rail, {
+            Position = UDim2.new(1, -1, 0, 0),
+            Size = UDim2.new(0, 1, 1, 0),
+            BackgroundColor3 = C.line,
+            BackgroundTransparency = 0.9,
+            BorderSizePixel = 0,
+        }), "BackgroundColor3", "line")
+
+        local content = mk("Frame", win, {
+            Position = UDim2.fromOffset(RAIL, HEAD + 1),
+            Size = UDim2.new(1, -RAIL, 1, -(HEAD + 1)),
+            BackgroundTransparency = 1,
+        })
+
+        local tabs, pages, cols, currentTab = {}, {}, {}, 1
+        local function selectTab(i)
+            currentTab = i
+            for j, t in ipairs(tabs) do
+                local on = j == i
+                t.bg.BackgroundColor3 = on and C.accent or C.raised
+                t.bg.BackgroundTransparency = on and 0 or 1
+                t.label.TextColor3 = on and Color3.new(1, 1, 1) or C.text2
+            end
+            for j, p in ipairs(pages) do p.Visible = j == i end
+        end
+
+        local function applyAccentAndTheme(themeId, accentId)
+            themeId = THEMES[themeId] and themeId or "n0lvva"
+            accentId = ACCENT_PRESETS[accentId] and accentId or "purple"
+            for k, v in pairs(PALETTE) do C[k] = v end
+            local theme = THEMES[themeId]
+            if theme and theme.palette then
+                for k, v in pairs(theme.palette) do C[k] = v end
+            end
+            C.accent = ACCENT_PRESETS[accentId]
+            flags.theme = themeId
+            flags.accentPreset = accentId
+            for _, fn in ipairs(tints) do pcall(fn) end
+            refreshUI(false)
+            selectTab(currentTab)
+        end
+
+        local searchQuery = ""
+        local applyFilter = function() end
+        searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+            searchQuery = searchBox.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+            applyFilter()
+            for _, fn in ipairs(searchHooks) do pcall(fn, searchQuery) end
+        end)
+
+        local capture, activeSlider = nil, nil
+        local function row(parent)
+            local r = mk("Frame", parent, {
+                Size = UDim2.new(1, 0, 0, 32),
+                BackgroundTransparency = 1,
+                BackgroundColor3 = C.raised,
+                BorderSizePixel = 0,
+                Active = true,
+                LayoutOrder = nextOrd(),
+            })
+            round(r, 4)
+            tint(mk("Frame", r, {
+                Position = UDim2.new(0, 0, 1, -1),
+                Size = UDim2.new(1, 0, 0, 1),
+                BackgroundColor3 = C.line,
+                BackgroundTransparency = 0.94,
+                BorderSizePixel = 0,
+            }), "BackgroundColor3", "line")
+            return r
+        end
+
+        local function hoverable(r)
+            local hot = false
+            local function repaint()
+                if not r.Active then r.BackgroundTransparency = 1
+                elseif hot then r.BackgroundColor3 = C.raised; r.BackgroundTransparency = 0
+                else r.BackgroundTransparency = 1 end
+            end
+            r.MouseEnter:Connect(function() hot = true; repaint() end)
+            r.MouseLeave:Connect(function() hot = false; repaint() end)
+            return repaint
+        end
+
+        local function addSection(parent, label)
+            local h = mk("Frame", parent, { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, ClipsDescendants = true, LayoutOrder = nextOrd() })
+            h:SetAttribute("IsSection", true); h:SetAttribute("SearchText", string.lower(label))
+            tint(mk("Frame", h, { Position = UDim2.new(0, 0, 0, 18), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = C.accent, BackgroundTransparency = 0.72, BorderSizePixel = 0 }), "BackgroundColor3", "accent")
+            local lbl = mk("TextLabel", h, { Position = UDim2.fromOffset(0, 8), Size = UDim2.new(0, 0, 0, 16), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C.bg, Font = FONT_M, Text = label, TextSize = 13, TextColor3 = C.accent, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 })
+            tint(lbl, "BackgroundColor3", "bg"); tint(lbl, "TextColor3", "accent")
+            mk("UIPadding", lbl, { PaddingRight = UDim.new(0, 6) })
+            if flags.compact == true then h.Size = UDim2.new(1, 0, 0, 6); lbl.Visible = false end
+            table.insert(sectionsList, h)
+            return h
+        end
+
+        -- Accurate tap-only toggle (only fires when pointer down & up inside the button and didn't scroll/drag)
+        local function addToggle(parent, label, key, o)
+            o = o or {}
+            flag(key, o.default == true)
+            local r = row(parent)
+            r:SetAttribute("SearchText", string.lower(label))
+            local repaint = hoverable(r)
+            local lbl = mk("TextLabel", r, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -40, 1, 0), BackgroundTransparency = 1, Font = FONT_M, Text = label, TextSize = 15, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
+            local box = mk("Frame", r, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(16, 16), BackgroundColor3 = C.raised, BorderSizePixel = 0 })
+            round(box, 4)
+            local boxStroke = mk("UIStroke", box, { Color = C.line, Transparency = 0.84, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+            table.insert(tints, function() boxStroke.Color = C.line end)
+            local mark = mk("TextLabel", box, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT_B, Text = "✓", TextSize = 13, TextColor3 = Color3.new(1, 1, 1), Visible = false })
+            local hitBtn = mk("TextButton", r, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 3 })
+            local function sync(animate)
+                local enabled = not o.depends or o.depends()
+                local on = flags[key] == true
+                r.Active = enabled; hitBtn.Active = enabled
+                lbl.TextColor3 = enabled and C.text or C.text3
+                box.BackgroundTransparency = enabled and 0 or 0.55
+                boxStroke.Transparency = not enabled and 1 or (on and 1 or 0.84)
+                mark.Visible = on
+                local bc = on and C.accent or C.raised
+                if animate then TweenService:Create(box, TweenInfo.new(0.1), { BackgroundColor3 = bc }):Play() else box.BackgroundColor3 = bc end
+                repaint()
+            end
+            table.insert(syncers, sync)
+            local downPos = nil
+            hitBtn.InputBegan:Connect(function(inp)
+                if r.Active and isPress(inp) and insideGui(hitBtn, inp.Position) then downPos = inp.Position end
+            end)
+            hitBtn.InputEnded:Connect(function(inp)
+                if downPos and isPress(inp) then
+                    local dist = (inp.Position - downPos).Magnitude
+                    local ok = insideGui(hitBtn, inp.Position)
+                    downPos = nil
+                    if ok and dist < 10 and r.Active then
+                        flags[key] = not (flags[key] == true)
+                        refreshUI(true); notify()
+                        if o.onChanged then o.onChanged(flags[key] == true) end
+                        showToast(label, flags[key] == true)
+                    end
+                end
+            end)
+            sync(false)
+            return r
+        end
+
+        local function addSlider(parent, label, key, min, max, step, default, fmt, onChanged)
+            flag(key, default)
+            local r = row(parent); r:SetAttribute("SearchText", string.lower(label)); hoverable(r)
+            tint(mk("TextLabel", r, { Position = UDim2.fromOffset(10, 1), Size = UDim2.new(1, -80, 0, 17), BackgroundTransparency = 1, Font = FONT_M, Text = label, TextSize = 15, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left }), "TextColor3", "text")
+            local val = tint(mk("TextLabel", r, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 1), Size = UDim2.fromOffset(70, 17), BackgroundTransparency = 1, Font = FONT, Text = "", TextSize = 12, TextColor3 = C.text2, TextXAlignment = Enum.TextXAlignment.Right }), "TextColor3", "text2")
+            local strip = mk("Frame", r, { Position = UDim2.fromOffset(10, 19), Size = UDim2.new(1, -20, 0, 12), BackgroundTransparency = 1, Active = true })
+            tint(mk("Frame", strip, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = C.hover, BorderSizePixel = 0 }), "BackgroundColor3", "hover")
+            local fill = tint(mk("Frame", strip, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(0, 0, 0, 3), BackgroundColor3 = C.accent, BorderSizePixel = 0 }), "BackgroundColor3", "accent")
+            local knob = tint(mk("Frame", strip, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(6, 12), BackgroundColor3 = C.text, BorderSizePixel = 0 }), "BackgroundColor3", "text")
+            round(knob, 3)
+            local function paint()
+                local v = tonumber(flags[key]) or min
+                local t = math.clamp((v - min) / (max - min), 0, 1)
+                fill.Size = UDim2.new(t, 0, 0, 3); knob.Position = UDim2.new(t, 0, 0.5, 0)
+                val.Text = fmt and fmt(v) or fmtNum(v)
+            end
+            local function fromX(px)
+                local a = math.clamp((px - strip.AbsolutePosition.X) / math.max(strip.AbsoluteSize.X, 1), 0, 1)
+                local v = math.clamp(min + math.floor(((min + (max - min) * a) - min) / step + 0.5) * step, min, max)
+                flags[key] = math.floor(v * 1000 + 0.5) / 1000
+                paint(); if onChanged then onChanged(flags[key]) end; notify()
+            end
+            table.insert(syncers, paint)
+            strip.InputBegan:Connect(function(inp)
+                if isPress(inp) and insideGui(strip, inp.Position) then activeSlider = fromX; fromX(inp.Position.X) end
+            end)
+            paint()
+            return r
+        end
+
+        local function addCycle(parent, label, key, options, default, onChanged, labels)
+            flag(key, default ~= nil and default or options[1])
+            local r = row(parent); r:SetAttribute("SearchText", string.lower(label)); hoverable(r)
+            tint(mk("TextLabel", r, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -108, 1, 0), BackgroundTransparency = 1, Font = FONT_M, Text = label, TextSize = 15, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left }), "TextColor3", "text")
+            local btn = tint(mk("TextButton", r, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(92, 22), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = "", AutoButtonColor = false }), "BackgroundColor3", "raised")
+            round(btn, 4)
+            local bl = tint(mk("TextLabel", btn, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT, Text = labels and labels[flags[key]] or tostring(flags[key]), TextSize = 12, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd }), "TextColor3", "text")
+            local downPos = nil
+            btn.InputBegan:Connect(function(inp) if isPress(inp) and insideGui(btn, inp.Position) then downPos = inp.Position end end)
+            btn.InputEnded:Connect(function(inp)
+                if downPos and isPress(inp) then
+                    local ok = insideGui(btn, inp.Position) and (inp.Position - downPos).Magnitude < 10
+                    downPos = nil
+                    if ok then
+                        local cur, idx = flags[key], 1
+                        for i, opt in ipairs(options) do if opt == cur then idx = i; break end end
+                        flags[key] = options[idx % #options + 1]
+                        bl.Text = labels and labels[flags[key]] or tostring(flags[key])
+                        notify(); if onChanged then onChanged(flags[key]) end
+                    end
+                end
+            end)
+            table.insert(syncers, function() bl.Text = labels and labels[flags[key]] or tostring(flags[key]) end)
+            return r
+        end
+
+        local function addButton(parent, label, fn)
+            local r = row(parent); r:SetAttribute("SearchText", string.lower(label))
+            local btn = tint(mk("TextButton", r, { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 0, 28), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = label, Font = FONT, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false }), "BackgroundColor3", "raised")
+            tint(btn, "TextColor3", "text"); round(btn, 4); stroke(btn, 0.86)
+            local downPos = nil
+            btn.InputBegan:Connect(function(inp) if isPress(inp) and insideGui(btn, inp.Position) then downPos = inp.Position end end)
+            btn.InputEnded:Connect(function(inp)
+                if downPos and isPress(inp) then
+                    local ok = insideGui(btn, inp.Position) and (inp.Position - downPos).Magnitude < 10
+                    downPos = nil
+                    if ok then fn() end
+                end
+            end)
+            return r
+        end
+
+        local function addKeybind(parent, label, key, default)
+            flag(key, default or Enum.KeyCode.RightShift)
+            local r = row(parent); r:SetAttribute("SearchText", string.lower(label)); hoverable(r)
+            tint(mk("TextLabel", r, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -118, 1, 0), BackgroundTransparency = 1, Font = FONT_M, Text = label, TextSize = 15, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left }), "TextColor3", "text")
+            local btn = tint(mk("TextButton", r, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(102, 22), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = "", AutoButtonColor = false }), "BackgroundColor3", "raised")
+            round(btn, 4)
+            local bl = mk("TextLabel", btn, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT, Text = "[" .. keyLbl(flags[key]) .. "]", TextSize = 12, TextColor3 = C.text })
+            btn.Activated:Connect(function() capture = key; refreshUI(false) end)
+            table.insert(syncers, function() bl.Text = capture == key and "press key" or ("[" .. keyLbl(flags[key]) .. "]"); bl.TextColor3 = capture == key and C.accent or C.text end)
+            return r
+        end
+
+        local function addTextInput(parent, label, placeholder, defaultText)
+            local r = row(parent); r:SetAttribute("SearchText", string.lower(label)); hoverable(r)
+            tint(mk("TextLabel", r, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -128, 1, 0), BackgroundTransparency = 1, Font = FONT_M, Text = label, TextSize = 15, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left }), "TextColor3", "text")
+            local box = tint(mk("TextBox", r, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(110, 22), BackgroundColor3 = C.raised, BorderSizePixel = 0, Font = FONT, Text = defaultText or "", PlaceholderText = placeholder or "", PlaceholderColor3 = C.text3, TextColor3 = C.text, TextSize = 12, ClearTextOnFocus = false }), "BackgroundColor3", "raised")
+            tint(box, "TextColor3", "text"); tint(box, "PlaceholderColor3", "text3"); round(box, 4); stroke(box, 0.86)
+            return r, box
+        end
+
+        local function makeColumn(frame)
+            local col = { frame = frame }
+            function col:section(l) return addSection(frame, l) end
+            function col:toggle(l, k, o) return addToggle(frame, l, k, o) end
+            function col:slider(l, k, mi, ma, st, d, f, oc) return addSlider(frame, l, k, mi, ma, st, d, f, oc) end
+            function col:cycle(l, k, opt, d, oc, lb) return addCycle(frame, l, k, opt, d, oc, lb) end
+            function col:button(l, fn) return addButton(frame, l, fn) end
+            function col:keybind(l, k, d) return addKeybind(frame, l, k, d) end
+            return col
+        end
+
+        local function addTab(name)
+            local i = #tabs + 1
+            local btn = tint(mk("TextButton", rail, { Position = UDim2.fromOffset(8, 12 + (i - 1) * 34), Size = UDim2.fromOffset(RAIL - 16, 30), BackgroundColor3 = C.raised, BackgroundTransparency = 1, BorderSizePixel = 0, Text = "", AutoButtonColor = false }), "BackgroundColor3", "raised")
+            round(btn, 5)
+            local label = mk("TextLabel", btn, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -10, 1, 0), BackgroundTransparency = 1, Font = FONT, Text = name, TextSize = 13, TextColor3 = C.text2, TextXAlignment = Enum.TextXAlignment.Left })
+            tabs[i] = { bg = btn, label = label, name = name }
+            local downPos = nil
+            btn.InputBegan:Connect(function(inp) if isPress(inp) and insideGui(btn, inp.Position) then downPos = inp.Position end end)
+            btn.InputEnded:Connect(function(inp)
+                if downPos and isPress(inp) then
+                    local ok = insideGui(btn, inp.Position) and (inp.Position - downPos).Magnitude < 10
+                    downPos = nil
+                    if ok then selectTab(i) end
+                end
+            end)
+            local page = mk("ScrollingFrame", content, {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                CanvasSize = UDim2.new(0, 0, 0, 0),
+                AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                ScrollBarThickness = 3,
+                ScrollBarImageColor3 = C.accent,
+                Visible = false,
+            })
+            tint(page, "ScrollBarImageColor3", "accent")
+            mk("UIPadding", page, { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 20) })
+            pages[i] = page
+            local left = mk("Frame", page, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
+            mk("UIListLayout", left, { FillDirection = Enum.FillDirection.Vertical, SortOrder = Enum.SortOrder.LayoutOrder })
+            local right = mk("Frame", page, { Position = UDim2.new(0.5, 6, 0, 0), Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
+            mk("UIListLayout", right, { FillDirection = Enum.FillDirection.Vertical, SortOrder = Enum.SortOrder.LayoutOrder })
+            cols[i] = { left, right }
+            if #tabs == 1 then selectTab(1) end
+            return { index = i, name = name, left = makeColumn(left), right = makeColumn(right), frame = page }
+        end
+
+        applyFilter = function()
+            local q = searchQuery
+            for pIdx in ipairs(pages) do
+                for _, col in ipairs(cols[pIdx]) do
+                    local items = {}
+                    for _, ch in ipairs(col:GetChildren()) do
+                        if ch:IsA("GuiObject") and ch:GetAttribute("SearchText") ~= nil then table.insert(items, ch) end
+                    end
+                    table.sort(items, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+                    if q == "" then
+                        for _, it in ipairs(items) do it.Visible = true end
+                    else
+                        local matches = {}
+                        for i, it in ipairs(items) do matches[i] = string.find(it:GetAttribute("SearchText"), q, 1, true) ~= nil end
+                        for i, it in ipairs(items) do
+                            if it:GetAttribute("IsSection") == true then
+                                local vis = matches[i]
+                                for j = i + 1, #items do
+                                    if items[j]:GetAttribute("IsSection") == true then break end
+                                    if matches[j] then vis = true; break end
+                                end
+                                it.Visible = vis
+                            else
+                                it.Visible = matches[i]
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        local function applyUI()
+            winScale.Scale = math.clamp(tonumber(flags.scale) or 1, 0.7, 1.35)
+            local op = math.clamp(tonumber(flags.opacity) or 0.94, 0.4, 1)
+            win.BackgroundTransparency = 1 - op
+            blur.Enabled = win.Visible and op < 0.999
+            hintsLabel.Visible = flags.keyHints == true
+            if winCorner then winCorner.CornerRadius = UDim.new(0, math.clamp(tonumber(flags.corner) or 6, 0, 20)) end
+            for _, f in ipairs(sectionsList) do
+                local lbl = f:FindFirstChildWhichIsA("TextLabel")
+                f.Size = UDim2.new(1, 0, 0, flags.compact and 6 or 26)
+                if lbl then lbl.Visible = not flags.compact; lbl.BackgroundTransparency = win.BackgroundTransparency end
+            end
+            clampWinPos()
+            for _, fn in ipairs(interfaceHooks) do pcall(fn, flags) end
+        end
+
+        local profileDir = (configDir and (configDir .. "/configs")) or "configs"
+        local function sanitizeProfile(name)
+            if type(name) ~= "string" then return nil end
+            local s = name:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", "_"):gsub("[^%w_%-]", ""):sub(1, 40)
+            return s ~= "" and s or nil
+        end
+        local function listProfiles()
+            local names = {}
+            if type(listfiles) ~= "function" then return names end
+            local ok, entries = pcall(listfiles, profileDir)
+            if not ok or type(entries) ~= "table" then return names end
+            for _, entry in ipairs(entries) do
+                local b = tostring(entry):match("([^/\\]+)%.json$")
+                if b then table.insert(names, b) end
+            end
+            table.sort(names, function(a, b) return a:lower() < b:lower() end)
+            return names
+        end
+        local function saveProfile(rawName)
+            if type(writefile) ~= "function" then return false, "Write unavailable" end
+            local name = sanitizeProfile(rawName); if not name then return false, "Enter a name" end
+            local enc = encodeFlags(); if not enc then return false, "Encode failed" end
+            if type(makefolder) == "function" then pcall(makefolder, profileDir) end
+            if not pcall(writefile, profileDir .. "/" .. name .. ".json", enc) then return false, "Write failed" end
+            saveConfig(); return true, name
+        end
+        local function loadProfile(rawName)
+            local name = sanitizeProfile(rawName)
+            if not name or type(readfile) ~= "function" then return false end
+            local okR, raw = pcall(readfile, profileDir .. "/" .. name .. ".json")
+            if not okR or type(raw) ~= "string" or raw == "" then return false end
+            local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if not okD or type(data) ~= "table" then return false end
+            local before = table.clone(flags)
+            for k, def in pairs(defaults) do flags[k] = def end
+            for k, v in pairs(data) do
+                if defaults[k] ~= nil then local dec = decodeValue(flags[k], v); if dec ~= nil then flags[k] = dec end end
+            end
+            capture = nil; applyAccentAndTheme(flags.theme, flags.accentPreset); applyUI(); applyFilter(); notify()
+            for _, fn in ipairs(loadHooks) do pcall(fn, before) end
+            refreshUI(false); saveConfig(); return true
+        end
+        local function deleteProfile(rawName)
+            local name = sanitizeProfile(rawName); if not name then return false, "Bad name" end
+            if type(delfile) ~= "function" then return false, "Delete unavailable" end
+            if not pcall(delfile, profileDir .. "/" .. name .. ".json") then return false, "Delete failed" end
+            return true, name
+        end
+        local function resetAll()
+            for k, v in pairs(defaults) do flags[k] = v end
+            capture = nil; applyAccentAndTheme(flags.theme, flags.accentPreset); applyUI(); applyFilter()
+            for _, fn in ipairs(resetHooks) do pcall(fn) end
+            notify()
+        end
+
+        local settingsTab, profileNameBox, profilesList = nil, nil, nil
+        local function refreshProfiles()
+            if not profilesList then return end
+            for _, ch in ipairs(profilesList:GetChildren()) do if ch:IsA("GuiObject") then ch:Destroy() end end
+            local names = listProfiles()
+            if #names == 0 then
+                tint(mk("TextLabel", profilesList, { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Font = FONT_M, Text = "No saved configs", TextSize = 13, TextColor3 = C.text3, TextXAlignment = Enum.TextXAlignment.Left }), "TextColor3", "text3")
+                return
+            end
+            for i, name in ipairs(names) do
+                local r = row(profilesList); r.LayoutOrder = i; r:SetAttribute("SearchText", string.lower(name))
+                local btn = tint(mk("TextButton", r, { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -50, 0, 28), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = name, Font = FONT, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false }), "BackgroundColor3", "raised")
+                tint(btn, "TextColor3", "text"); round(btn, 4); stroke(btn, 0.86)
+                btn.Activated:Connect(function() showToast("Config", loadProfile(name), loadProfile(name) and ("Loaded " .. name) or "Load failed") end)
+                local del = tint(mk("TextButton", r, { Position = UDim2.new(1, -44, 0, 2), Size = UDim2.fromOffset(42, 28), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = "Del", Font = FONT, TextSize = 12, TextColor3 = C.bad, AutoButtonColor = false }), "BackgroundColor3", "raised")
+                round(del, 4); stroke(del, 0.86)
+                del.Activated:Connect(function() local ok, info = deleteProfile(name); showToast("Config", ok, ok and ("Deleted " .. info) or info); refreshProfiles() end)
+            end
+        end
+
+        local function buildSettings()
+            if settingsTab then return settingsTab end
+            settingsTab = addTab(opts.settingsName or "Settings")
+            local setL, setR = settingsTab.left, settingsTab.right
+            setL:section("Interface")
+            setL:cycle("Theme", "theme", THEME_IDS, "n0lvva", function(v) applyAccentAndTheme(v, flags.accentPreset) end, THEME_LABELS)
+            setL:cycle("UI Color", "accentPreset", ACCENT_IDS, "purple", function(v) applyAccentAndTheme(flags.theme, v) end, ACCENT_LABELS)
+            setL:slider("Menu scale", "scale", 0.7, 1.35, 0.05, 1, function(v) return fmtNum(v) .. "x" end, applyUI)
+            setL:slider("Menu opacity", "opacity", 0.4, 1, 0.05, 0.94, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end, applyUI)
+            setL:toggle("Compact UI", "compact", { default = true, onChanged = applyUI })
+            setL:slider("Corner radius", "corner", 0, 20, 1, 6, function(v) return tostring(math.floor(v + 0.5)) .. " px" end, applyUI)
+            setL:toggle("Key hints", "keyHints", { default = false, onChanged = applyUI })
+            setL:toggle("Notifications", "notifications", { default = true })
+            setL:section("Keys")
+            setL:keybind("Menu key", "menuKey", Enum.KeyCode.RightShift)
+            setL:keybind("Unload key", "unloadKey", Enum.KeyCode.End)
+            setR:section("Saved configs")
+            local _, nameBox = addTextInput(setR.frame, "Name", "Config name", "default")
+            profileNameBox = nameBox
+            setR:button("Save config", function() local ok, info = saveProfile(nameBox.Text); refreshProfiles(); showToast("Config", ok, ok and ("Saved " .. info) or info) end)
+            local list = mk("ScrollingFrame", setR.frame, { Size = UDim2.new(1, 0, 0, 140), BackgroundTransparency = 1, BorderSizePixel = 0, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, ScrollBarImageColor3 = C.text3, LayoutOrder = nextOrd() })
+            tint(list, "ScrollBarImageColor3", "text3")
+            mk("UIListLayout", list, { FillDirection = Enum.FillDirection.Vertical, SortOrder = Enum.SortOrder.LayoutOrder })
+            profilesList = list; refreshProfiles()
+            setR:section("Config")
+            setR:button("Clear config", function() clearSavedConfig(); resetAll(); showToast("Config", false, "Cleared") end)
+            setR:button("Reset to defaults", resetAll)
+            refreshUI(false)
+            return settingsTab
+        end
+
+        -- Persistent floating icon 'n' (never disappears!)
+        local fab = mk("TextButton", gui, {
+            Name = "n0lvvaIcon",
+            AnchorPoint = Vector2.zero,
+            Position = UDim2.new(0, 18, 0.5, -24),
+            Size = UDim2.fromOffset(48, 48),
+            BackgroundColor3 = C.panel,
+            BorderSizePixel = 0,
+            Text = "n",
+            Font = FONT_B,
+            TextSize = 26,
+            TextColor3 = C.accent,
+            AutoButtonColor = false,
+            Visible = true,
+            ZIndex = 999,
+        })
+        tint(fab, "BackgroundColor3", "panel")
+        tint(fab, "TextColor3", "accent")
+        round(fab, 14)
+        stroke(fab, 0.25, "accent")
+
+        local function clampFabPos()
+            local vp = getViewport()
+            local x = math.clamp(fab.AbsolutePosition.X, 0, math.max(0, vp.X - fab.AbsoluteSize.X))
+            local y = math.clamp(fab.AbsolutePosition.Y, 0, math.max(0, vp.Y - fab.AbsoluteSize.Y))
+            fab.Position = UDim2.fromOffset(x, y)
+        end
+
+        local winAnim = { tween = nil, closing = false }
+        local function openWin()
+            if winAnim.tween then pcall(function() winAnim.tween:Cancel() end); winAnim.tween = nil end
+            winAnim.closing = false
+            win.Visible = true
+            fab.Visible = true -- Keep icon always visible so it never disappears
+            clampWinPos()
+            win.GroupTransparency = 1
+            blur.Enabled = win.BackgroundTransparency < 0.999
+            local t = TweenService:Create(win, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { GroupTransparency = 0 })
+            winAnim.tween = t; t.Completed:Connect(function() if winAnim.tween == t then winAnim.tween = nil end end); t:Play()
+        end
+        local function closeWin()
+            if not win.Visible or winAnim.closing then return end
+            if winAnim.tween then pcall(function() winAnim.tween:Cancel() end); winAnim.tween = nil end
+            winAnim.closing = true
+            local t = TweenService:Create(win, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { GroupTransparency = 1 })
+            winAnim.tween = t
+            t.Completed:Connect(function()
+                if winAnim.tween ~= t then return end
+                winAnim.tween = nil; winAnim.closing = false
+                win.Visible = false; blur.Enabled = false
+                fab.Visible = true
+                clampFabPos()
+            end)
+            t:Play()
+        end
+
+        closeBtn.Activated:Connect(closeWin)
+
+        -- Exact grab-offset dragging for Window, Icon ('n'), and Resize Handle
+        local dragState = {
+            mode = nil, -- "win", "fab", "resize"
+            input = nil,
+            startMouse = Vector2.zero,
+            startPos = Vector2.zero,
+            startSize = Vector2.zero,
+            moved = false,
+        }
+
+        header.InputBegan:Connect(function(inp)
+            if not isPress(inp) then return end
+            if insideGui(searchBox, inp.Position) or insideGui(closeBtn, inp.Position) then return end
+            if not insideGui(header, inp.Position) then return end
+            dragState.mode = "win"
+            dragState.input = inp
+            dragState.startMouse = Vector2.new(inp.Position.X, inp.Position.Y)
+            dragState.startPos = Vector2.new(win.Position.X.Offset, win.Position.Y.Offset)
+            dragState.moved = false
+        end)
+
+        fab.InputBegan:Connect(function(inp)
+            if not isPress(inp) then return end
+            if not insideGui(fab, inp.Position) then return end
+            local abs = fab.AbsolutePosition
+            fab.Position = UDim2.fromOffset(abs.X, abs.Y)
+            dragState.mode = "fab"
+            dragState.input = inp
+            dragState.startMouse = Vector2.new(inp.Position.X, inp.Position.Y)
+            dragState.startPos = abs
+            dragState.moved = false
+        end)
+
+        resizeHandle.InputBegan:Connect(function(inp)
+            if not isPress(inp) then return end
+            dragState.mode = "resize"
+            dragState.input = inp
+            dragState.startMouse = Vector2.new(inp.Position.X, inp.Position.Y)
+            dragState.startSize = Vector2.new(W, H)
+            dragState.moved = false
+        end)
+
+        uTrack(UserInputService.InputChanged:Connect(function(inp)
+            if activeSlider and isMove(inp) then activeSlider(inp.Position.X) end
+            if not dragState.mode or not isMove(inp) then return end
+            if dragState.input and inp.UserInputType == Enum.UserInputType.Touch and inp ~= dragState.input then return end
+            local cur = Vector2.new(inp.Position.X, inp.Position.Y)
+            local delta = cur - dragState.startMouse
+            if delta.Magnitude > 6 then dragState.moved = true end
+            local vp = getViewport()
+
+            if dragState.mode == "fab" then
+                local nx = math.clamp(dragState.startPos.X + delta.X, 0, math.max(0, vp.X - fab.AbsoluteSize.X))
+                local ny = math.clamp(dragState.startPos.Y + delta.Y, 0, math.max(0, vp.Y - fab.AbsoluteSize.Y))
+                fab.Position = UDim2.fromOffset(nx, ny)
+            elseif dragState.mode == "win" then
+                local sc = winScale.Scale
+                local nx = math.clamp(dragState.startPos.X + delta.X, 0, math.max(0, vp.X - W * sc))
+                local ny = math.clamp(dragState.startPos.Y + delta.Y, 0, math.max(0, vp.Y - H * sc))
+                win.Position = UDim2.fromOffset(nx, ny)
+            elseif dragState.mode == "resize" then
+                local sc = math.max(winScale.Scale, 0.5)
+                W = math.clamp(dragState.startSize.X + delta.X / sc, MIN_W, MAX_W)
+                H = math.clamp(dragState.startSize.Y + delta.Y / sc, MIN_H, MAX_H)
+                win.Size = UDim2.fromOffset(W, H)
+                clampWinPos()
+            end
+        end))
+
+        uTrack(UserInputService.InputEnded:Connect(function(inp)
+            if isPress(inp) then
+                activeSlider = nil
+                if dragState.mode then
+                    local mode, moved = dragState.mode, dragState.moved
+                    dragState.mode = nil; dragState.input = nil
+                    if mode == "fab" and not moved then
+                        if win.Visible and not winAnim.closing then closeWin() else openWin() end
+                    end
+                end
+            end
+        end))
+
+        local destroyed = false
+        local function destroy()
+            if destroyed then return end; destroyed = true
+            if env.__cinder_cleanup == destroy then env.__cinder_cleanup = nil end
+            for _, fn in ipairs(unloadHooks) do pcall(fn) end
+            if toastsGui then pcall(function() toastsGui:Destroy() end) end
+            pcall(function() blur:Destroy() end)
+            for _, c in ipairs(uConns) do pcall(function() c:Disconnect() end) end
+            table.clear(uConns)
+            if gui then pcall(function() gui:Destroy() end) end
+        end
+
+        uTrack(UserInputService.InputBegan:Connect(function(inp, processed)
+            if capture then
+                if inp.UserInputType == Enum.UserInputType.Touch then capture = nil; refreshUI(false); return end
+                if inp.KeyCode ~= Enum.KeyCode.Unknown then flags[capture] = inp.KeyCode; capture = nil; refreshUI(false); notify() end
+                return
+            end
+            if processed then return end
+            if searchBox:IsFocused() or (profileNameBox and profileNameBox:IsFocused()) then return end
+            if inp.KeyCode == flags.menuKey then
+                if win.Visible and not winAnim.closing then closeWin() else openWin() end
+            elseif inp.KeyCode == flags.unloadKey then
+                destroy()
+            end
+        end))
+
+        task.defer(function() if not destroyed then buildSettings(); applyFilter() end end)
+        applyAccentAndTheme(flags.theme, flags.accentPreset)
+        applyUI()
+        openWin()
+
+        local api = { flags = flags, defaults = defaults, gui = gui, window = win, title = title, palette = C, themes = THEME_IDS }
+        function api:flag(k, d) flag(k, d); return api end
+        function api:tab(n) return addTab(n) end
+        function api:settings() return buildSettings() end
+        function api:toast(t, s, sub) showToast(t, s, sub) end
+        function api:open() openWin() end
+        function api:close() closeWin() end
+        function api:refresh(a) refreshUI(a == true) end
+        function api:search() return searchQuery end
+        function api:onChanged(fn) table.insert(changeHooks, fn); return api end
+        function api:onUnload(fn) table.insert(unloadHooks, fn); return api end
+        function api:onLoad(fn) table.insert(loadHooks, fn); return api end
+        function api:onReset(fn) table.insert(resetHooks, fn); return api end
+        function api:onInterface(fn) table.insert(interfaceHooks, fn); return api end
+        function api:onSearch(fn) table.insert(searchHooks, fn); return api end
+        function api:destroy() destroy() end
+        env.__cinder_cleanup = destroy
+        return api
+    end
+    return M
+end)()
+
+local function boot()
+    local fullGui = nil
+    if type(gethui) == "function" then local ok, h = pcall(gethui); if ok and h then fullGui = h end end
+    if not fullGui then fullGui = lp:WaitForChild("PlayerGui") end
+
+    local function mk(class, parent, props)
+        local o = Instance.new(class); for k, v in pairs(props) do o[k] = v end; o.Parent = parent; return o
+    end
+    local function round(o, r) mk("UICorner", o, { CornerRadius = UDim.new(0, r) }) end
+    local function stroke(o, tr) return mk("UIStroke", o, { Color = Color3.new(1, 1, 1), Transparency = tr or 0.9, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) end
+    local function isPress(inp) return inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch end
+    local function isMove(inp) return inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch end
+    local function fmtNum(v)
+        if math.abs(v - math.floor(v + 0.5)) < 0.001 then return tostring(math.floor(v + 0.5)) end
+        return string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")
+    end
+    local units = function(suffix) return function(v) return fmtNum(v) .. " " .. suffix end end
+    local mult = function(v) return fmtNum(v) .. "x" end
+    local pct = function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end
+
+    local ui = Cinder.new({ title = "n0lvva half punch", config = "n0lvva_hp/Config.json" })
+    S = ui.flags
+    C = ui.palette
+
+    local function showToast(title, state, subtitle) ui:toast(title, state, subtitle) end
+
+    local dropStop, restorePhysics
+    local aimCtrl, order = nil, 0
+    local function nextOrder() order += 1; return order end
+
+    local hud = { pos = UDim2.new(0, 172, 0, 14), dragging = false, startMouse = Vector2.zero, startPos = Vector2.zero, nextAt = 0, fps = 60 }
+    local movePadGui, movePadRef = nil, nil
+    local padDrag = { active = false, startMouse = Vector2.zero, startPos = Vector2.zero }
+
+    local function syncOverlays()
+        if hud.gui then hud.gui.Enabled = S.hud == true end
+        if hud.corner then hud.corner.CornerRadius = UDim.new(0, math.clamp(tonumber(S.corner) or 6, 0, 20)) end
+        if movePadGui then movePadGui.Enabled = S.moveButtons == true end
+    end
+
+    do
+        local Stats = game:GetService("Stats")
+        local hudGui = mk("ScreenGui", fullGui, { Name = "RimefallHud", DisplayOrder = 999989, IgnoreGuiInset = true, ResetOnSpawn = false })
+        hud.gui = hudGui
+        local panel = mk("TextButton", hudGui, { Name = "HUD", Position = hud.pos, Size = UDim2.fromOffset(224, 40), BackgroundColor3 = C.panel, BorderSizePixel = 0, AutoButtonColor = false, Text = "" })
+        round(panel, math.clamp(tonumber(S.corner) or 6, 0, 20)); hud.corner = panel:FindFirstChildOfClass("UICorner"); hud.panel = panel; stroke(panel, 0.86)
+        round(mk("Frame", panel, { Position = UDim2.fromOffset(10, 14), Size = UDim2.fromOffset(3, 12), BackgroundColor3 = C.accent, BorderSizePixel = 0 }), 2)
+        mk("TextLabel", panel, { Position = UDim2.fromOffset(18, 6), Size = UDim2.fromOffset(66, 24), BackgroundTransparency = 1, Font = FONT_B, Text = "n0lvva", TextSize = 18, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left })
+        local function hudDiv(x) mk("Frame", panel, { Position = UDim2.fromOffset(x, 10), Size = UDim2.fromOffset(1, 20), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.9, BorderSizePixel = 0 }) end
+        hudDiv(90); hudDiv(148)
+        local function hudCell(x, w, name, init)
+            mk("TextLabel", panel, { Position = UDim2.fromOffset(x, 6), Size = UDim2.fromOffset(w, 12), BackgroundTransparency = 1, Font = FONT, Text = name, TextSize = 11, TextColor3 = C.text3, TextXAlignment = Enum.TextXAlignment.Left })
+            return mk("TextLabel", panel, { Position = UDim2.fromOffset(x, 18), Size = UDim2.fromOffset(w, 16), BackgroundTransparency = 1, Font = FONT_M, Text = init, TextSize = 15, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left })
+        end
+        hud.labels = { fps = hudCell(98, 42, "FPS", "60"), ping = hudCell(156, 60, "Ping", "-- ms") }
+        panel.InputBegan:Connect(function(inp)
+            if isPress(inp) then
+                hud.dragging = true
+                hud.startMouse = Vector2.new(inp.Position.X, inp.Position.Y)
+                hud.startPos = panel.AbsolutePosition
+            end
+        end)
+        hud.step = function(dt, now)
+            if dt and dt > 0 then hud.fps += (math.min(240, 1 / math.max(dt, 0.0001)) - hud.fps) * math.min(1, dt * 7) end
+            if now < hud.nextAt then return end; hud.nextAt = now + 0.25
+            if S.hud ~= true or not hud.labels then return end
+            local fps = math.floor(hud.fps + 0.5)
+            hud.labels.fps.Text = tostring(fps); hud.labels.fps.TextColor3 = fps < 30 and C.bad or C.text
+            local okP, ping = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+            if okP and type(ping) == "number" and ping > 0 then
+                hud.labels.ping.Text = string.format("%d ms", math.floor(ping + 0.5)); hud.labels.ping.TextColor3 = ping >= 150 and C.bad or C.text
+            else hud.labels.ping.Text = "-- ms"; hud.labels.ping.TextColor3 = C.text end
+        end
+    end
+
+    local paintDrop = nil
+    movePadGui = mk("ScreenGui", fullGui, { Name = "HalfPunchMoves", DisplayOrder = 999997, IgnoreGuiInset = true, ResetOnSpawn = false, Enabled = S.moveButtons == true })
+    do
+        local pad = mk("Frame", movePadGui, { Name = "MovePad", Position = UDim2.new(0.5, -120, 1, -56), Size = UDim2.fromOffset(240, 40), BackgroundColor3 = C.panel, BackgroundTransparency = 0.06, BorderSizePixel = 0 })
+        round(pad, 6); stroke(pad, 0.85); movePadRef = pad
+        local handle = mk("TextButton", pad, { Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(18, 40), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = "::", Font = FONT, TextSize = 12, TextColor3 = C.text3, AutoButtonColor = false })
+        round(handle, 6)
+        handle.InputBegan:Connect(function(inp)
+            if isPress(inp) then
+                padDrag.active = true
+                padDrag.startMouse = Vector2.new(inp.Position.X, inp.Position.Y)
+                padDrag.startPos = pad.AbsolutePosition
+            end
+        end)
+        local function padBtn(label, x, fn)
+            local btn = mk("TextButton", pad, { Position = UDim2.fromOffset(x, 4), Size = UDim2.fromOffset(66, 32), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = label, Font = FONT_M, TextSize = 14, TextColor3 = C.text, AutoButtonColor = false })
+            round(btn, 4); btn.Activated:Connect(fn); return btn
+        end
+        padBtn("Spin Kick", 24, function() if not runSpinKick() then showToast("Spin Kick", false, "Busy") end end)
+        padBtn("Headbutt", 94, function() if not runHeadbutt() then showToast("Headbutt", false, "Busy") end end)
+        local dropBtn = padBtn("Dropkick", 164, function() S.dropkick = not S.dropkick; ui:refresh(false); apply(); if paintDrop then paintDrop() end; showToast("Dropkick", S.dropkick == true) end)
+        paintDrop = function() dropBtn.BackgroundColor3 = S.dropkick and C.hover or C.raised; dropBtn.TextColor3 = S.dropkick and C.accent or C.text end
+        ui:onChanged(paintDrop); paintDrop()
+    end
+
+    local updateTargetList = function() end
+
+    -- COMBAT TAB (with new features!)
+    local combat = ui:tab("Combat")
+    local combatL, combatR = combat.left, combat.right
+    combatL:section("Strike")
+    combatL:toggle("Power hits", "power", { default = false })
+    combatL:slider("Hit speed", "hitSpeed", math.max(MIN_HIT, 20), math.max(MAX_HIT, 90), 5, math.clamp(90, MIN_HIT, MAX_HIT), units("studs/s"))
+    combatL:slider("Hit strength", "hitStrength", 0.25, 5, 0.05, 1, mult)
+    combatL:toggle("Kill aura", "aura", { default = false })
+    combatL:cycle("Target part", "auraPart", { "Nearest", "Head", "Torso" }, "Head")
+    combatL:slider("Strike range", "auraRange", 4, 20, 0.5, 10.5, units("studs"))
+    combatL:slider("Strike delay", "auraInterval", 0.08, 0.5, 0.01, 0.14, function(v) return string.format("%d ms", math.floor(v * 1000 + 0.5)) end)
+    combatL:toggle("Aim assist", "aim", { default = false })
+    combatL:slider("Aim range", "aimRange", 8, 60, 1, 24, units("studs"))
+    combatL:toggle("Punch power", "punchPower", { default = false })
+    combatL:slider("Power multiplier", "powerMult", 2, 20, 1, 6, mult)
+    combatL:section("Extra Combat")
+    combatL:toggle("Rapid strike", "rapidStrike", { default = false })
+    combatL:toggle("Low HP focus", "lowHpFocus", { default = false })
+
+    combatR:section("Defence")
+    combatR:toggle("Auto guard", "autoGuard", { default = false })
+    combatR:toggle("Auto counter", "autoCounter", { default = false })
+    combatR:toggle("Unbreakable balance", "unbreak", { default = false })
+    combatR:toggle("No wall slam", "noWallSlam", { default = false })
+    combatR:slider("Incoming force", "incomingMult", 0.1, 1, 0.05, 1, pct)
+    if antiFallReady then combatR:toggle("Anti-fall", "antiFall", { default = false }) end
+    combatR:toggle("Fall brake", "fallBrake", { default = false })
+    combatR:toggle("Custom knockup", "customKnockup", { default = false })
+    combatR:slider("Slam strength", "slamStrength", 0.25, 5, 0.05, 1, mult)
+    combatR:toggle("Anti damage shield", "shield", { default = false })
+    combatR:slider("Shield radius", "shieldRadius", 6, 30, 1, 14, units("studs"))
+
+    local move = ui:tab("Movement")
+    local moveL, moveR = move.left, move.right
+    moveL:section("Flight")
+    moveL:toggle("Fly", "fly", { default = false })
+    moveL:slider("Fly speed", "flySpeed", 20, 120, 5, 45, units("studs/s"), apply)
+    moveL:toggle("Air control", "airControl", { default = false })
+    moveL:toggle("No slowdown", "noSlowdown", { default = false })
+    moveL:toggle("Faster turn", "fasterTurn", { default = false })
+    moveL:toggle("Instant get up", "instantGetUp", { default = false })
+    moveL:toggle("Infinite wall jump", "infWallJump", { default = false })
+    moveL:section("Kick")
+    moveL:toggle("Kick boost", "kickBoost", { default = false })
+    moveL:slider("Kick force", "kickForce", 30, 200, 5, 90, units("studs/s"))
+    moveR:section("Ground")
+    moveR:toggle("Noclip", "noclip", { default = false, onChanged = function(v) if not v then noClipOff() end end })
+    moveR:slider("Speed multiplier", "speedMult", 1, 3, 0.05, 1, mult, apply)
+    moveR:slider("Jump multiplier", "jumpMult", 1, 3, 0.05, 1, mult, apply)
+    moveR:toggle("Movement boost", "movementBoost", { default = false })
+    moveR:toggle("Speed override", "speedOn", { default = false, onChanged = function(v) if not v and restorePhysics then restorePhysics() end end })
+    moveR:slider("Speed value", "speedValue", 16, 180, 2, 36, function(v) return tostring(math.floor(v + 0.5)) .. " ws" end)
+    moveR:toggle("Jump override", "jumpOn", { default = false, onChanged = function(v) if not v and restorePhysics then restorePhysics() end end })
+    moveR:slider("Jump value", "jumpValue", 10, 260, 5, 50, function(v) return tostring(math.floor(v + 0.5)) .. " jp" end)
+
+    local visuals = ui:tab("Visuals")
+    local visL, visR = visuals.left, visuals.right
+    local function visOnly() return S.esp == true end
+    visL:section("ESP")
+    visL:toggle("ESP", "esp", { default = false })
+    visL:toggle("Boxes", "espBox", { default = true, depends = visOnly })
+    visL:toggle("Names", "espName", { default = true, depends = visOnly })
+    visL:toggle("Distance", "espDist", { default = true, depends = visOnly })
+    visL:toggle("Health bars", "espHealth", { default = true, depends = visOnly })
+    visL:toggle("Tracers", "espTracer", { default = false, depends = visOnly })
+    visL:toggle("Glow", "espHeat", { default = false, depends = visOnly })
+    visR:section("Range")
+    visR:slider("Max distance", "espMax", 100, 1000, 25, 500, units("studs"))
+
+    local player = ui:tab("Player")
+    local plL, plR = player.left, player.right
+    plL:section("Character")
+    plL:toggle("Infinite stamina", "infStamina", { default = false })
+    plL:toggle("Player hitbox", "hitbox", { default = false })
+    plL:slider("Hitbox size", "hitboxSize", 2, 20, 1, 14, units("studs"))
+    plR:section("Utility")
+    plR:toggle("Auto farm", "autoFarm", { default = false })
+    plR:slider("Farm range", "farmRange", 8, 120, 2, 60, units("studs"))
+    plR:toggle("Dropkick", "dropkick", { default = false })
+    plR:toggle("No throw cooldown", "noThrowCooldown", { default = false })
+    plR:section("Survival")
+    plR:toggle("Anti KO", "antiKO", { default = false })
+    plR:toggle("Unbreakable body", "unbreakBody", { default = false })
+    plR:toggle("Anti ragdoll", "antiRagdoll", { default = false })
+    plR:toggle("Auto respawn", "autoRespawn", { default = false })
+    plR:toggle("Super mod", "upgrades", { default = false })
+
+    local grab = ui:tab("Grab")
+    local grabL, grabR = grab.left, grab.right
+    grabL:section("Grab")
+    grabL:toggle("No grab cooldown", "grabCooldown", { default = false })
+    grabL:toggle("No grab limit", "foreverGrab", { default = false })
+    grabL:toggle("Safer grab", "saferGrab", { default = false })
+    grabL:toggle("Anti grab", "antiGrab", { default = false })
+    for _, item in ipairs({ { "grabStrength", 0 }, { "oneHandLift", 0 }, { "grabUpgrade", 1 }, { "handForce", 0 }, { "handVel", 0 }, { "handResp", 0 }, { "liftBoost", 1 }, { "slip", 0 }, { "fighterVel", 1 }, { "lead", 1 } }) do ui:flag(item[1], item[2]) end
+    grabL:slider("Grab strength", "strengthMax", 1, 5, 0.1, 1, mult, function(v) S.grabStrength = (v - 1) * 75 end)
+    grabL:slider("Lift strength", "liftStrength", 1, 5, 0.1, 1, mult, function(v) S.oneHandLift = (v - 1) * 75 end)
+    grabL:slider("Grip power", "armG", 1, 5, 0.1, 1, mult, function(v) S.grabUpgrade = v end)
+    grabL:slider("Arm force", "armForce", 1, 5, 0.1, 1, mult, function(v) S.handForce = (v - 1) * 1.25 end)
+    grabR:section("Grab tuning")
+    grabR:slider("Arm velocity", "armVel", 1, 5, 0.1, 1, mult, function(v) S.handVel = (v - 1) * 50 end)
+    grabR:slider("Grip response", "gripResp", 1, 5, 0.1, 1, mult, function(v) S.handResp = (v - 1) * 50; S.slip = (v - 1) * 0.225 end)
+    grabR:slider("Lift speed", "riseSpeed", 1, 5, 0.1, 1, mult, function(v) S.liftBoost = v end)
+    grabR:slider("Carry velocity", "carryVel", 1, 5, 0.1, 1, mult, function(v) S.fighterVel = v end)
+    grabR:slider("Slam timing", "slamWindow", 1, 5, 0.1, 1, mult, function(v) S.lead = v end)
+    ui:refresh(false)
+
+    local targetTab = ui:tab("Targets")
+    local targetL, targetR = targetTab.left, targetTab.right
+    targetL:section("Targets")
+    local targetScroll = mk("ScrollingFrame", targetL.frame, { Size = UDim2.new(1, 0, 0, 310), LayoutOrder = 100000, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y })
+    targetScroll:SetAttribute("SearchText", "targets player list")
+    mk("UIListLayout", targetScroll, { FillDirection = Enum.FillDirection.Vertical, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) })
+
+    updateTargetList = function()
+        if not targetScroll or not targetScroll.Parent then return end
+        for _, ch in ipairs(targetScroll:GetChildren()) do if ch:IsA("GuiObject") then ch:Destroy() end end
+        local q = ui:search()
+        local list = {}
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= lp and (q == "" or string.find((plr.DisplayName .. " @" .. plr.Name):lower(), q, 1, true)) then table.insert(list, plr) end
+        end
+        table.sort(list, function(a, b) return a.DisplayName:lower() < b.DisplayName:lower() end)
+        if #list == 0 then
+            mk("TextLabel", targetScroll, { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Font = FONT_M, Text = "No matching players", TextSize = 13, TextColor3 = C.text3, TextXAlignment = Enum.TextXAlignment.Left })
+            return
+        end
+        for _, plr in ipairs(list) do
+            local sel = Target.selected[plr] == true
+            local btn = mk("TextButton", targetScroll, { Size = UDim2.new(1, -2, 0, 28), BackgroundColor3 = sel and C.hover or C.raised, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder() })
+            round(btn, 4)
+            mk("Frame", btn, { Position = UDim2.fromOffset(0, 4), Size = UDim2.fromOffset(3, 20), BackgroundColor3 = C.accent, BorderSizePixel = 0, Visible = sel })
+            mk("TextLabel", btn, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -14, 1, 0), BackgroundTransparency = 1, Font = FONT_M, Text = plr.DisplayName .. "  @" .. plr.Name, TextSize = 13, TextColor3 = sel and C.text or C.text2, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
+            btn.Activated:Connect(function()
+                Target.selected[plr] = not Target.selected[plr] or nil
+                Target.stopJobs()
+                if S.loopKill then Target.startLoopKill() elseif S.freezeTarget then Target.startFreeze() end
+                updateTargetList()
+            end)
+        end
+    end
+    targetR:section("Actions")
+    targetR:button("Kill once", function() showToast("Kill once", Target.startKillOnce(), Target.startKillOnce() and "Running" or "Select a target") end)
+    targetR:button("Bring target", function() showToast("Bring target", Target.startBring(), Target.startBring() and "Running" or "Select a target") end)
+    targetR:toggle("Loop kill", "loopKill", { default = false, onChanged = function(v) if v then S.freezeTarget = false; ui:refresh(false); Target.startLoopKill() else Target.stopJobs() end end })
+    targetR:toggle("Freeze target", "freezeTarget", { default = false, onChanged = function(v) if v then S.loopKill = false; ui:refresh(false); Target.startFreeze() else Target.stopJobs() end end })
+
+    local weaponTab = ui:tab("Weapons")
+    local weaponL, weaponR = weaponTab.left, weaponTab.right
+    weaponL:section("Weapons on map")
+    local weaponScroll = mk("ScrollingFrame", weaponL.frame, { Size = UDim2.new(1, 0, 0, 310), LayoutOrder = 100000, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y })
+    weaponScroll:SetAttribute("SearchText", "weapons weapon list pull")
+    mk("UIListLayout", weaponScroll, { FillDirection = Enum.FillDirection.Vertical, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) })
+    local weaponListAt = 0
+    local function updateWeaponList()
+        if not weaponScroll or not weaponScroll.Parent then return end
+        for _, ch in ipairs(weaponScroll:GetChildren()) do if ch:IsA("GuiObject") then ch:Destroy() end end
+        local q = ui:search()
+        local items = {}
+        for _, it in ipairs(Weapon.list()) do
+            if q == "" or string.find(string.lower(it.name .. " " .. it.category), q, 1, true) then table.insert(items, it) end
+        end
+        if #items == 0 then
+            mk("TextLabel", weaponScroll, { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Font = FONT_M, Text = "No weapons on map", TextSize = 13, TextColor3 = C.text3, TextXAlignment = Enum.TextXAlignment.Left })
+            return
+        end
+        for _, it in ipairs(items) do
+            local btn = mk("TextButton", weaponScroll, { Size = UDim2.new(1, -2, 0, 28), BackgroundColor3 = C.raised, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder() })
+            round(btn, 4)
+            mk("TextLabel", btn, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -70, 1, 0), BackgroundTransparency = 1, Font = FONT_M, Text = it.name, TextSize = 13, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
+            mk("TextLabel", btn, { Position = UDim2.new(1, -64, 0, 0), Size = UDim2.fromOffset(56, 28), BackgroundTransparency = 1, Font = FONT_M, Text = fmtNum(math.floor(it.dist + 0.5)) .. " s", TextSize = 11, TextColor3 = C.text3, TextXAlignment = Enum.TextXAlignment.Right })
+            btn.Activated:Connect(function()
+                if not it.model:IsDescendantOf(workspace) then updateWeaponList(); return end
+                local started = Weapon.pull(it.model, S.weaponHand == "Left" and "Left" or "Right", function(ok, info) showToast(it.name, ok, ok and "Pulled" or info); updateWeaponList() end)
+                if not started then showToast("Weapon pull", false, "Busy") end
+            end)
+        end
+    end
+    weaponR:section("Pull")
+    weaponR:cycle("Hand", "weaponHand", { "Right", "Left" }, "Right")
+    weaponR:button("Drop held", function() showToast("Weapons", Weapon.releaseAll(), Weapon.releaseAll() and "Hands freed" or "Hands empty"); updateWeaponList() end)
+    weaponR:button("Refresh list", updateWeaponList)
+
+    local settings = ui:settings()
+    settings.left:toggle("HUD", "hud", { default = true, onChanged = syncOverlays })
+    settings.left:toggle("Move buttons", "moveButtons", { default = true, onChanged = syncOverlays })
+    settings.left:button("Unload script", function() if type(env.__hpm_cleanup) == "function" then env.__hpm_cleanup() end end)
+
+    ui:onChanged(apply)
+    ui:onInterface(syncOverlays)
+    ui:onSearch(function() updateTargetList(); updateWeaponList() end)
+    local function resumeTargetJobs()
+        Target.stopJobs()
+        if S.loopKill then S.freezeTarget = false; ui:refresh(false); Target.startLoopKill()
+        elseif S.freezeTarget then Target.startFreeze() end
+    end
+    ui:onLoad(function(before)
+        if not S.noclip then noClipOff() end
+        if (before.speedOn and not S.speedOn) or (before.jumpOn and not S.jumpOn) then restorePhysics() end
+        resumeTargetJobs(); syncOverlays(); updateTargetList(); updateWeaponList()
+    end)
+    ui:onReset(function()
+        swingL, swingR = false, false; guardReleaseAll(); noClipOff(); espClear(); restoreHitboxes(); stopMove()
+        Target.stopJobs(); GrabAux.clearSlick(); Shield.finish(lp.Character); Shield.destroy(); table.clear(Target.selected)
+        if dropStop then dropStop(false) end; if restorePhysics then restorePhysics() end
+        syncOverlays(); apply(); updateTargetList(); updateWeaponList()
+    end)
+    ui:onUnload(function()
+        for k, v in pairs(ui.defaults) do S[k] = v end
+        swingL, swingR = false, false; guardReleaseAll(); stopMove(); Target.stopJobs(); GrabAux.clearSlick()
+        Shield.finish(lp.Character); Shield.destroy()
+        if wrappedOpts and wrappedOrig and wrappedOpts.onHit == wrappedFn then pcall(function() wrappedOpts.onHit = wrappedOrig end) end
+        if Controller then
+            if receiveHook and receiveOrig and rawget(Controller, "receiveHit") == receiveHook then pcall(function() Controller.receiveHit = receiveOrig end) end
+            if stepHook and stepOrig and rawget(Controller, "step") == stepHook then pcall(function() Controller.step = stepOrig end) end
+        end
+        if dropStop then dropStop(false) end; if restorePhysics then restorePhysics() end
+        pcall(restoreHitboxes); pcall(apply); pcall(noClipOff); pcall(espClear)
+        if hud.gui then pcall(function() hud.gui:Destroy() end) end
+        if movePadGui then pcall(function() movePadGui:Destroy() end) end
+        for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end; table.clear(conns)
+    end)
+
+    track(Players.PlayerAdded:Connect(updateTargetList))
+    track(Players.PlayerRemoving:Connect(function(plr)
+        if Target.selected[plr] then Target.selected[plr] = nil; Target.stopJobs(); if S.loopKill then Target.startLoopKill() elseif S.freezeTarget then Target.startFreeze() end end
+        updateTargetList()
+    end))
+
+    track(UserInputService.InputChanged:Connect(function(inp)
+        if not isMove(inp) then return end
+        local cam = workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+        if inp.UserInputType == Enum.UserInputType.Touch then touchSwipe.amount += inp.Delta.Magnitude; touchSwipe.at = os.clock() end
+        local cur = Vector2.new(inp.Position.X, inp.Position.Y)
+        if padDrag.active and movePadRef then
+            local np = padDrag.startPos + (cur - padDrag.startMouse)
+            movePadRef.Position = UDim2.fromOffset(math.clamp(np.X, 0, math.max(0, vp.X - movePadRef.AbsoluteSize.X)), math.clamp(np.Y, 0, math.max(0, vp.Y - movePadRef.AbsoluteSize.Y)))
+        end
+        if hud.dragging and hud.panel then
+            local np = hud.startPos + (cur - hud.startMouse)
+            hud.panel.Position = UDim2.fromOffset(math.clamp(np.X, 0, math.max(0, vp.X - hud.panel.AbsoluteSize.X)), math.clamp(np.Y, 0, math.max(0, vp.Y - hud.panel.AbsoluteSize.Y)))
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(inp) if isPress(inp) then padDrag.active = false; hud.dragging = false end end))
+
+    local DROP_SPEED, dropActive, dropConns = 18.75, false, {}
+    dropStop = function(reset)
+        for _, cn in ipairs(dropConns) do pcall(function() cn:Disconnect() end) end; table.clear(dropConns); dropActive = false
+        if reset and S.dropkick then S.dropkick = false; ui:refresh(false); if paintDrop then paintDrop() end end
+    end
+    local function dropStart(ch)
+        dropActive = true
+        local function hook(p)
+            if not p:IsA("BasePart") then return end
+            table.insert(dropConns, p.Touched:Connect(function(hit)
+                if not dropActive then return end
+                local m = hit:FindFirstAncestorOfClass("Model")
+                if m and m ~= ch then local plr = Players:GetPlayerFromCharacter(m); if plr and plr ~= lp then dropStop(true) end end
+            end))
+        end
+        for _, p in ipairs(ch:GetDescendants()) do hook(p) end
+        table.insert(dropConns, ch.DescendantAdded:Connect(hook))
+    end
+    restorePhysics = function()
+        local ch = lp.Character; local hum = ch and ch:FindFirstChildOfClass("Humanoid"); if not hum then return end
+        if not S.speedOn then pcall(function() hum.WalkSpeed = 16 end) end
+        if not S.jumpOn then pcall(function() hum.UseJumpPower = true; hum.JumpPower = 50 end) end
+    end
+    local function physicsStep()
+        local ch = lp.Character; local hum = ch and ch:FindFirstChildOfClass("Humanoid"); local root = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hum or not root then return end
+        if S.speedOn then
+            local ws = math.clamp(tonumber(S.speedValue) or 36, 16, 180); hum.WalkSpeed = ws
+            if ws > 24 and hum.MoveDirection.Magnitude > 0 then
+                local v, d = root.AssemblyLinearVelocity, hum.MoveDirection * ws
+                pcall(function() root.AssemblyLinearVelocity = Vector3.new(d.X, v.Y, d.Z) end)
+            end
+        end
+        if S.jumpOn then hum.UseJumpPower = true; hum.JumpPower = math.clamp(tonumber(S.jumpValue) or 50, 10, 260) end
+    end
+
+    track(UserInputService.InputBegan:Connect(function(inp)
+        local t = inp.UserInputType
+        if t == Enum.UserInputType.MouseButton1 then swingL = true
+        elseif t == Enum.UserInputType.MouseButton2 then swingR = true
+        elseif t == Enum.UserInputType.Touch then swingL = true; swingR = true end
+    end))
+    track(UserInputService.InputEnded:Connect(function(inp)
+        local t = inp.UserInputType
+        if t == Enum.UserInputType.MouseButton1 then swingL = false
+        elseif t == Enum.UserInputType.MouseButton2 then swingR = false
+        elseif t == Enum.UserInputType.Touch then swingL = false; swingR = false; touchSwipe.amount = 0 end
+    end))
+
+    track(RunService.Stepped:Connect(function()
+        if S.noclip then noClipStep() end
+        if S.speedOn or S.jumpOn then physicsStep() end
+    end))
+    local espOn = false
+    track(RunService.RenderStepped:Connect(function()
+        if S.esp and Drawing then espStep(); espOn = true elseif espOn then espOn = false; espClear() end
+    end))
+    track(RunService.Heartbeat:Connect(function(dt)
+        local now = os.clock()
+        if now - weaponListAt >= 0.5 then weaponListAt = now; updateWeaponList() end
+        Weapon.step(now)
+        if hud.step then hud.step(dt, now) end
+        Attr.enforce(); Attr.autoRespawn(now)
+        if S.antiFall then antiFallStep() end
+        Shield.step(now)
+        local frameCtrl = getCtrl()
+        GrabAux.updateSaferState(frameCtrl); grabbedActive = false
+        GrabAux.antiGrabStep(now, frameCtrl); GrabAux.grabTuneStep(frameCtrl); airControlStep()
+        if S.power or S.aura or S.autoGuard or S.autoCounter or S.autoFarm or S.hitbox then
+            local c = getCtrl()
+            if c then
+                if S.power or S.aura or S.autoFarm or S.hitbox then ensureOnHit() end
+                if S.aura then auraStep(now, c) end
+                if S.autoGuard or S.autoCounter then guardStep(c) end
+                if S.autoFarm then farmStep(now, c) end
+            end
+        end
+        if not S.autoGuard and not S.autoCounter and next(autoGuarding) ~= nil then guardReleaseAll() end
+        if S.aim then local c = getCtrl(); if c then aimStep(c); aimCtrl = c end
+        elseif aimCtrl then if type(aimCtrl.input) == "table" then pcall(function() aimCtrl.input.aimTarget = nil end) end; aimCtrl = nil end
+        if S.punchPower then punchStep(now) end
+        if S.hitbox then hitboxStep() else restoreHitboxes() end
+        if S.dropkick then
+            if not dropActive then
+                local ch = lp.Character
+                if ch then dropStart(ch) else S.dropkick = false; ui:refresh(false); if paintDrop then paintDrop() end end
+            end
+            if dropActive then
+                local ch = lp.Character; local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                if root then
+                    local cam = workspace.CurrentCamera; local dir = cam and cam.CFrame.LookVector or root.CFrame.LookVector
+                    pcall(function() root.AssemblyLinearVelocity = dir * DROP_SPEED end)
+                else dropStop(false) end
+            end
+        elseif dropActive then dropStop(false) end
+        if S.fallBrake then fallBrakeStep() end
+    end))
+    track(lp.CharacterAdded:Connect(function()
+        stopMove(); Target.stopJobs(); GrabAux.clearSlick(); saferActive, grabbedActive = false, false
+        task.defer(apply); if dropStop then dropStop(false) end
+    end))
+
+    local function unloadAll()
+        if env.__hpm_cleanup ~= unloadAll then return end
+        env.__hpm_cleanup = nil; ui:destroy()
+    end
+    env.__hpm_cleanup = unloadAll
+    updateTargetList(); syncOverlays(); updateWeaponList(); apply(); resumeTargetJobs()
+end
+
+boot()
